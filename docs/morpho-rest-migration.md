@@ -47,6 +47,8 @@ REST adds a route. Section 4 lists each drop with restore steps.
 | Treasury statement | `userByAddress` position history (V1 + V2) with `assetsUsd`; `vaultV2transactions` | REST positions (`/v0/vaults-v1|v2/users/{u}/positions`) + `/position/history?lookback=inception` (00:00 UTC points; off-grid "now" point dropped) × DefiLlama price; transfers from `/position/activity` per vault | Every month within a few cents |
 | Bots | market labels, vault roles, APY around txs | REST market + tokens; REST roles; REST `apy/history` (last 7 days) or realized APY from the share price | Builds and returns; no Safe API key in the test container to exercise rows |
 
+**Possible simplification (seen 2026-11-29, not done):** `/pending-governance-actions` rows now carry `action_type`, decoded `parameters` (e.g. `id_data`, `new_absolute_cap`) and `executable_at_timestamp`. Re-encoding the call from those parameters with `encodeFunctionData` would drop the one receipt read per pending change; keep the `executableAt(data)` multicall, since the indexer can keep listing an executed or revoked change. It needs a mapping for every `action_type` and a test that the re-encoded calldata matches the `Submit` data byte for byte, so it was left for after the Dec 2 release.
+
 ## 3. Trade-offs (accepted 2026-11-25)
 
 - **Instant APY is computed.** Vault net APY = Σ(funded market supply APY × vault supply) / total assets × (1 − performance fee) − management fee; market rates come from the Adaptive Curve IRM at the indexed utilization with the stored rate at target (same as Morpho's figure). Non-Adaptive-Curve markets fall back to REST 6h averages. GraphQL `avgNetApy` (a 6h-ish average) now shows the instant figure in the detail's `avgApy` fields.
