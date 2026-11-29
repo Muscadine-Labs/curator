@@ -81,22 +81,24 @@ function parseRaw(value: string | null | undefined): bigint | null {
  */
 export function buildAllocationHistory(rows: readonly RestCapHistoryRow[]): AllocationHistory {
   const markets: AllocationHistoryMarket[] = [];
-  const byTimestamp = new Map<number, Record<string, string>>();
+  // Per cap: samples by timestamp. A market behind two adapters has two caps; each is carried
+  // forward on its own before summing, so staggered samples never drop one adapter's balance.
+  const caps: Array<{ marketId: string; samples: Map<number, bigint> }> = [];
+  const timestamps = new Set<number>();
 
   for (const row of rows) {
     if (row.cap_type !== 'marketV1' || !row.market_id || !row.cap_id) continue;
     const marketId = row.market_id.toLowerCase();
-    const samples: Array<[number, bigint]> = [];
+    const samples = new Map<number, bigint>();
     let funded = false;
     for (const point of row.history ?? []) {
       const ts = point.timestamp;
       const raw = parseRaw(point.allocation);
       if (typeof ts !== 'number' || !Number.isFinite(ts) || raw === null) continue;
-      samples.push([ts, raw]);
+      samples.set(ts, raw);
       if (raw > BigInt(0)) funded = true;
     }
     if (!funded) continue;
-    // The same market can sit behind two adapters; sum them under one key.
     if (!markets.some((m) => m.marketId === marketId)) {
       markets.push({
         capId: row.cap_id,
@@ -105,22 +107,28 @@ export function buildAllocationHistory(rows: readonly RestCapHistoryRow[]): Allo
         collateralAddress: row.collateral_address ?? null,
       });
     }
-    for (const [ts, raw] of samples) {
-      const slot = byTimestamp.get(ts) ?? {};
-      const prev = parseRaw(slot[marketId]) ?? BigInt(0);
-      slot[marketId] = (prev + raw).toString();
-      byTimestamp.set(ts, slot);
-    }
+    caps.push({ marketId, samples });
+    for (const ts of samples.keys()) timestamps.add(ts);
   }
 
-  // Carry each market forward over timestamps it lacks (e.g. REST's off-grid "now" point on
-  // one cap only), so a gap never draws as a deallocation to zero.
-  const carried: Record<string, string> = {};
-  const points = [...byTimestamp.entries()]
-    .sort(([a], [b]) => a - b)
-    .map(([timestamp, sampled]) => {
-      Object.assign(carried, sampled);
-      return { timestamp, allocations: { ...carried } };
+  // Walk every timestamp, carrying each cap's last sample forward (e.g. REST's off-grid "now"
+  // point present on one cap only), so a gap never draws as a deallocation to zero. A cap with
+  // no sample yet contributes nothing.
+  const last: Array<bigint | undefined> = caps.map(() => undefined);
+  const points = [...timestamps]
+    .sort((x, y) => x - y)
+    .map((timestamp) => {
+      const sums = new Map<string, bigint>();
+      caps.forEach((cap, i) => {
+        const v = cap.samples.get(timestamp);
+        if (v !== undefined) last[i] = v;
+        const carried = last[i];
+        if (carried === undefined) return;
+        sums.set(cap.marketId, (sums.get(cap.marketId) ?? BigInt(0)) + carried);
+      });
+      const allocations: Record<string, string> = {};
+      for (const [id, v] of sums) allocations[id] = v.toString();
+      return { timestamp, allocations };
     });
 
   return { markets, points };

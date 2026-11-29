@@ -256,14 +256,18 @@ export function marketRates(
   const borrow = Number(state.total_borrow_assets);
   const rateAtTarget = Number(state.rate_at_target_per_second_wad) / WAD;
   if (!Number.isFinite(supply) || !Number.isFinite(borrow) || !Number.isFinite(rateAtTarget)) return null;
-  if (supply <= 0 || borrow <= 0 || rateAtTarget <= 0) {
+  if (rateAtTarget <= 0) {
     return { utilization: supply > 0 ? Math.min(1, Math.max(0, borrow / supply)) : 0, borrowApy: 0, supplyApy: 0 };
   }
 
-  const utilization = Math.min(1, borrow / supply);
+  // Nothing borrowed: suppliers earn nothing, but borrowing still costs the curve's rate at 0%.
+  const utilization = supply > 0 && borrow > 0 ? Math.min(1, borrow / supply) : 0;
   const borrowRate = adaptiveCurveBorrowRate(utilization, rateAtTarget);
   const borrowApy = Math.expm1(borrowRate * SECONDS_PER_YEAR);
   const fee = wadToFraction(state.fee_wad) ?? 0;
+  // Interest compounds on the borrow side and is credited to suppliers at each accrual, so
+  // supplier APY is the compounded borrow APY scaled by utilization and the fee (Morpho's own
+  // formula). Compounding `borrowRate × utilization` instead would understate it.
   const supplyApy = borrowApy * utilization * (1 - fee);
   return Number.isFinite(supplyApy) && Number.isFinite(borrowApy) ? { utilization, borrowApy, supplyApy } : null;
 }

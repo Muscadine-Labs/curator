@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — Codex review fixes on the REST PR
+
+- `marketRates`: a market with nothing borrowed now reports the curve's borrow rate at 0% utilization (was 0%); supply APY stays 0. Supply APY keeps Morpho's formula (compounded borrow APY × utilization × (1 − fee)). Tests in `rest-data.test.ts`.
+- Allocation history: each adapter cap is carried forward before summing a market, so staggered samples from two adapters on one market no longer look like a deallocation.
+
 ## 2026-11-29 — REST gap register
 
 - `docs/morpho-rest-migration.md` §5: every GraphQL field REST lacks, what used it, what REST has, whether a cheap on-chain read could fill it (none can), the decision, and the route to watch for. Old §5 notes are now §6.

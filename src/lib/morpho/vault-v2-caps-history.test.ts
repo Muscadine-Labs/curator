@@ -100,6 +100,16 @@ describe('buildAllocationHistory gaps', () => {
   });
 });
 
+describe('buildAllocationHistory staggered adapters', () => {
+  it('carries each adapter forward before summing a market', () => {
+    const out = buildAllocationHistory([
+      { cap_id: '0xa', cap_type: 'marketV1', market_id: MARKET_A, history: [{ timestamp: 1, allocation: '100' }, { timestamp: 2, allocation: '110' }] },
+      { cap_id: '0xb', cap_type: 'marketV1', market_id: MARKET_A, history: [{ timestamp: 1, allocation: '200' }, { timestamp: 3, allocation: '210' }] },
+    ]);
+    expect(out.points.map((p) => p.allocations[MARKET_A])).toEqual(['300', '310', '320']);
+  });
+});
+
 describe('isAllocationHistoryLookback', () => {
   it('accepts only the supported lookbacks', () => {
     expect(isAllocationHistoryLookback('seven_days')).toBe(true);
