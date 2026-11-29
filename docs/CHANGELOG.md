@@ -4,6 +4,10 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — Supply APY matches Morpho's blue-sdk
+
+- Supply APY is now `rateToApy(borrowRate × utilization × (1 − fee))` (blue-sdk `Market.getSupplyApy`), in `marketRates` and the IRM curve. It was the compounded borrow APY × utilization × (1 − fee), which overstates supplier yield (20% borrow APY, 90% utilization, 10% fee: 16.2% vs 15.91%). Codex flagged this twice; the first decline was wrong.
+
 ## 2026-11-29 — Codex round 4: no truncated vault list; bounded browser prices
 
 - `/api/vaults`: a failed vault snapshot read fails the list (error, not cached) instead of silently dropping the row; only a vault Morpho does not index (404) is left out.
@@ -25,7 +29,7 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ## 2026-11-29 — Codex review fixes on the REST PR
 
-- `marketRates`: a market with nothing borrowed now reports the curve's borrow rate at 0% utilization (was 0%); supply APY stays 0. Supply APY keeps Morpho's formula (compounded borrow APY × utilization × (1 − fee)). Tests in `rest-data.test.ts`.
+- `marketRates`: a market with nothing borrowed now reports the curve's borrow rate at 0% utilization (was 0%); supply APY stays 0. Supply APY formula: see the blue-sdk entry above (this was wrong). Tests in `rest-data.test.ts`.
 - Allocation history: each adapter cap is carried forward before summing a market, so staggered samples from two adapters on one market no longer look like a deallocation.
 
 ## 2026-11-29 — REST gap register

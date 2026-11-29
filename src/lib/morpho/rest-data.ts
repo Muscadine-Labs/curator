@@ -245,7 +245,8 @@ export function adaptiveCurveBorrowRate(utilization: number, rateAtTargetPerSeco
  * Current rates of a Blue market from its indexed state: Morpho's Adaptive Curve IRM at the
  * current utilization with the rate at target stored at the last accrual (what Morpho's GraphQL
  * `supplyApy` / `borrowApy` and app show; adapting it for the time since then overstates a
- * market that has not accrued in days). Supply APY = borrow APY × utilization × (1 − fee).
+ * market that has not accrued in days). Supply APY = rateToApy(borrow rate × utilization × (1 − fee)),
+ * as in Morpho's blue-sdk.
  * REST only has window averages for markets, so this keeps instant rates.
  * Returns `null` for any other IRM or missing data (callers then use a REST average).
  */
@@ -267,10 +268,9 @@ export function marketRates(
   const borrowRate = adaptiveCurveBorrowRate(utilization, rateAtTarget);
   const borrowApy = Math.expm1(borrowRate * SECONDS_PER_YEAR);
   const fee = wadToFraction(state.fee_wad) ?? 0;
-  // Interest compounds on the borrow side and is credited to suppliers at each accrual, so
-  // supplier APY is the compounded borrow APY scaled by utilization and the fee (Morpho's own
-  // formula). Compounding `borrowRate × utilization` instead would understate it.
-  const supplyApy = borrowApy * utilization * (1 - fee);
+  // Morpho's blue-sdk `Market.getSupplyApy`: utilization and fee scale the per-second borrow
+  // rate, which is then compounded (`rateToApy(borrowRate × utilization × (1 − fee))`).
+  const supplyApy = Math.expm1(borrowRate * utilization * (1 - fee) * SECONDS_PER_YEAR);
   return Number.isFinite(supplyApy) && Number.isFinite(borrowApy) ? { utilization, borrowApy, supplyApy } : null;
 }
 

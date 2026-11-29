@@ -20,7 +20,7 @@ describe('marketRates', () => {
     expect(r?.borrowApy).toBeCloseTo(Math.expm1(0.01), 6);
   });
 
-  it('supply APY is the compounded borrow APY × utilization × (1 − fee)', () => {
+  it('supply APY compounds borrow rate × utilization × (1 − fee), as Morpho blue-sdk does', () => {
     const r = marketRates(market, {
       total_supply_assets: '1000',
       total_borrow_assets: '900',
@@ -29,6 +29,6 @@ describe('marketRates', () => {
     } as never);
     expect(r?.utilization).toBeCloseTo(0.9, 9);
     expect(r?.borrowApy).toBeCloseTo(Math.expm1(0.04), 6);
-    expect(r?.supplyApy).toBeCloseTo(Math.expm1(0.04) * 0.9 * 0.9, 6);
+    expect(r?.supplyApy).toBeCloseTo(Math.expm1(0.04 * 0.9 * 0.9), 9);
   });
 });

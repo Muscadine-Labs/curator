@@ -79,7 +79,8 @@ describe('irmCurveFromRateAtTarget', () => {
     const curve = irmCurveFromRateAtTarget(rateAtTarget, 0);
     expect(curve).toHaveLength(101);
     expect(curve[90]!.borrowApy).toBeCloseTo(0.04, 4);
-    expect(curve[90]!.supplyApy).toBeCloseTo(0.036, 4);
+    // blue-sdk getSupplyApy: compound borrow rate × utilization.
+    expect(curve[90]!.supplyApy).toBeCloseTo(Math.pow(1.04, 0.9) - 1, 6);
     expect(curve[100]!.borrowApy).toBeGreaterThan(curve[90]!.borrowApy);
     expect(curve[0]!.supplyApy).toBe(0);
   });

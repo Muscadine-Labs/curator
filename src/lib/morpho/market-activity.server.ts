@@ -144,8 +144,10 @@ export function irmCurveFromRateAtTarget(
   if (!Number.isFinite(rateAtTarget) || rateAtTarget <= 0) return [];
   return Array.from({ length: IRM_POINTS + 1 }, (_, i) => {
     const utilization = i / IRM_POINTS;
-    const borrowApy = Math.expm1(adaptiveCurveBorrowRate(utilization, rateAtTarget) * SECONDS_PER_YEAR);
-    return { utilization, borrowApy, supplyApy: borrowApy * utilization * (1 - fee) };
+    const borrowRate = adaptiveCurveBorrowRate(utilization, rateAtTarget);
+    const borrowApy = Math.expm1(borrowRate * SECONDS_PER_YEAR);
+    // Same as blue-sdk `getSupplyApy`: scale the per-second rate, then compound.
+    return { utilization, borrowApy, supplyApy: Math.expm1(borrowRate * utilization * (1 - fee) * SECONDS_PER_YEAR) };
   });
 }
 
