@@ -2,6 +2,8 @@
 
 import { useVaultPage } from '@/components/morpho/VaultPageShell';
 import { VaultV2Allocations } from '@/components/morpho/VaultV2Allocations';
+import { AllocationHistoryChart } from '@/components/morpho/AllocationHistoryChart';
+import { resolveAssetDecimals } from '@/lib/format/asset-decimals';
 
 export default function VaultAllocationPage() {
   const { vault, governance, risk } = useVaultPage();
@@ -13,6 +15,12 @@ export default function VaultAllocationPage() {
         chainId={vault.chainId}
         preloadedData={governance}
         preloadedRisk={risk}
+      />
+      <AllocationHistoryChart
+        vaultAddress={vault.address}
+        assetDecimals={resolveAssetDecimals(vault.asset, vault.assetDecimals)}
+        assetSymbol={vault.asset ?? ''}
+        caps={governance?.caps}
       />
     </div>
   );

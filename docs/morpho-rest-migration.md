@@ -69,12 +69,14 @@ Each: what went away, what is shown now, how to restore.
 - **Restore when** REST has a vault-wide activity route (rows like `/users/{u}/position/activity`): same commit as 4.1.
 
 ### 4.3 Allocation history
-- Dropped in the Dec 2 PR (curator#93): Allocation-tab history and Activity allocation rows. Restore from that PR when REST lists allocate / deallocate transactions.
+- **Moves are still gone:** the Dec 2 PR (curator#93) dropped the allocate / deallocate list and Activity's allocation rows. Restore them from that PR when REST lists allocate / deallocate transactions.
+- **Balances are back (2026-11-29):** the Allocation tab's **Allocation history** chart reads REST `/v0/vaults-v2/{v}/caps/history?lookback=` (one call per vault; `seven_days` hourly, longer lookbacks daily). Each market cap's `allocation` is the adapter's live position (interest included), which is why the Dec 2 PR could not use it for a moves list, but it is exactly what a balance-over-time chart needs. Checked 2026-11-29 on mfUSDC: the newest point's market sum matches REST `/state` `allocated_assets` (27,331.79 vs 27,331.84 USDC, the gap is interest since the point).
 
 ### 4.4 Market liquidations, full supplier list, borrowers, collateral at risk
 - **Now:** those panels say "Not available from Morpho's API yet" (`MarketActivity.unavailable`); Suppliers lists Muscadine vaults only.
-- **Borrowers and collateral at risk restore themselves**: `loadBorrowers` already reads REST `/positions/health` (in Morpho's spec; 404 on 2026-11-25) and builds the local curve with `collateralAtRiskCurve`. Check the row fields against the live route when it ships.
-- **Liquidations / suppliers:** add the REST route in `market-activity.server.ts` and clear the matching `unavailable` flag.
+- **Borrowers and collateral at risk need an API key, not a new route.** `/positions/health` is in the spec with `security: ApiKeyAuth` and `servers: private.api.morpho.org`, so the public host 404s (that was the "404 on 2026-11-25"). `loadBorrowers` already reads it (row fields `user_address`, `collateral_assets`, `borrow_shares`, `ltv_wad` match the spec) and the REST client switches to the private host when `MORPHO_API_KEY` is set, so setting the key on Vercel turns both panels on with no code change. The route covers listed markets only; `ltv_wad` is max uint256 when collateral is worth 0.
+- **Vault suppliers:** `/v0/blue/markets/{m}/vaults` (also private) lists every V1 / V2 vault configured for or holding the market, but only `vault_address` and `version`, no amounts. Amounts would still need each vault's allocations read, so Suppliers stays Muscadine-only for now.
+- **Liquidations / EOA suppliers:** no REST route. Add it in `market-activity.server.ts` and clear the matching `unavailable` flag when Morpho ships one.
 
 ### 4.5 Realized / unrealized bad debt
 - **Now:** `null`; the risk "bad debt > $1 ⇒ F" override cannot fire, and the detail rows show "—".

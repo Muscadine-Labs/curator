@@ -411,13 +411,19 @@ grades; Sentinel holds emergency actions at the bottom.
    `lib/morpho/vault-activity(.server).ts`) merges pending submits and
    executed governance calls from the Owner / Curator / Allocator / Sentinel
    Safes' Transaction Service history (direct vault calls, vault `multicall`,
-   canonical MultiSend batches). **Allocations are not listed**, and there is no
-   allocation history on the Allocation tab: Morpho removes
+   canonical MultiSend batches). **Allocations are not listed**: Morpho removes
    `vaultV2AllocationTransactions` on 2026-12-02 and REST has no vault-wide
    transaction list. A net-per-interval rebuild from market supply shares was
    built, checked and then dropped (no tx hash or sender, many REST reads); real
    per-transaction history needs on-chain logs (paid RPC `eth_getLogs` or an
-   indexer). **Pending rows** come from `fetchVaultPendingSubmits` (below).
+   indexer). The Allocation tab instead has an **Allocation history** chart
+   (`AllocationHistoryChart`, `GET /api/vaults/[id]/allocation-history?lookback=`,
+   `lib/morpho/vault-v2-caps-history.ts`, `useVaultAllocationHistory`): one REST
+   `caps/history` read, market caps only, stacked per market (top 7 + "Other
+   markets"), labels from governance caps. Values are the adapter's **live**
+   position (interest included), so it is a balance chart: a step is a rebalance
+   between two points, never a list of moves. `seven_days` is hourly, longer
+   lookbacks daily. Collapsed by default; fetches when opened. **Pending rows** come from `fetchVaultPendingSubmits` (below).
    Morpho does **not** index
    governance history; without `NEXT_PUBLIC_SAFE_API_KEY` the feed says so and
    shows pending submissions only. A partial Safe read is not cached. Each
@@ -556,6 +562,7 @@ Query keys:
 
 - `['vault', address]`
 - `['vault-history', address]`
+- `['vault-allocation-history', address, lookback]`
 - `['vault-v2-risk', address]`
 - `['vault-v2-governance', address, 'caps-state-v2']` — use
   `vaultV2GovernanceQueryKey(address)` from `lib/hooks/useVaultV2Governance.ts`
@@ -1071,8 +1078,10 @@ borrow/repay to target = `target × supply − borrow`, IRM curve computed from 
 current rate at target every 1% (`irmCurveFromRateAtTarget`); no rate-at-target
 history in REST), **Suppliers** = Muscadine vaults supplying the market (from the
 vault snapshots; REST has no supplier list). **Borrowers** and **Collateral at
-risk** read REST `/positions/health` (in Morpho's spec, 404 on 2026-11-25) and
-show "Not available from Morpho's API yet" until it answers; **Liquidations**
+risk** read REST `/positions/health`, which Morpho serves on its **private** host
+only (`private.api.morpho.org`, API key; the public host 404s). With
+`MORPHO_API_KEY` set the REST client already uses that host and they fill in;
+without it they show "Not available from Morpho's API yet"; **Liquidations**
 always say so (no REST route). `MarketActivity.unavailable` drives those messages.
 Tables paginate 10/page
 with the shared `components/ui/pagination-bar.tsx`. Pure math:

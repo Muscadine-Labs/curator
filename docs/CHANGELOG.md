@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — Allocation history chart from REST caps/history; positions/health is private
+
+- Allocation tab: **Allocation history** chart (`AllocationHistoryChart`, `GET /api/vaults/[id]/allocation-history`, `lib/morpho/vault-v2-caps-history.ts` + test). One REST `caps/history` read per vault; stacked live position per market. The allocate / deallocate list stays dropped (no REST route).
+- Docs: `/positions/health` (borrowers, collateral at risk) and `/blue/markets/{m}/vaults` are on Morpho's private host; setting `MORPHO_API_KEY` turns borrowers and collateral at risk on with no code change.
+
 ## 2026-11-25 — Off Morpho GraphQL: every read is REST
 
 - New REST layer: `rest-client.ts` (cache, retries, stale-on-rate-limit), `rest-data.ts`, `rest-markets.ts`, `rest-vault.server.ts` (one 30s snapshot per vault shared by list, detail, governance, risk, markets), `lib/defillama/historical-prices.ts` (historical USD).

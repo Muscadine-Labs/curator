@@ -21,9 +21,10 @@ import { collateralAtRiskCurve, type CollateralAtRiskPoint } from '@/lib/morpho/
  * Blue market activity for the market detail page, from Morpho REST: rate history, the IRM
  * curve, and Muscadine vaults supplying the market. Cached ≤30s.
  *
- * REST has no liquidation list, no supplier list and (until `/positions/health` ships) no
- * borrower list; those sections are reported as unavailable (`unavailable`), never as empty.
- * Borrowers and the collateral-at-risk curve come back on their own once that route answers.
+ * REST has no liquidation list and no supplier list; those sections are reported as
+ * unavailable (`unavailable`), never as empty. Borrowers and the collateral-at-risk curve read
+ * `/positions/health`, which Morpho serves on its private host only: they fill in when
+ * `MORPHO_API_KEY` is set and say unavailable otherwise (the public host 404s).
  */
 
 const HISTORY_LOOKBACK = 'ninety_days';
@@ -92,7 +93,7 @@ export type MarketActivity = {
   fee: number | null;
   /**
    * Sections Morpho REST cannot fill (no paid RPC or indexer is used): `borrowers` and
-   * `collateralAtRisk` need REST `/positions/health` (in Morpho's spec, 404 on 2026-11-25),
+   * `collateralAtRisk` need REST `/positions/health` (private host: `MORPHO_API_KEY`),
    * `liquidations` has no REST route, and `suppliers` lists only Muscadine vaults.
    * The UI says so instead of showing an empty table.
    */

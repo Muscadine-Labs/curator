@@ -51,9 +51,12 @@ npm run build   # next build
   Historical USD comes from DefiLlama daily prices (`lib/defillama/historical-prices.ts`).
   Instant APYs are computed from market state (`marketRates`); history APY is realized
   from share-price growth. No paid RPC or indexer: holders, vault / protocol
-  transaction tables, the users KPI, allocation history, market liquidations, the full
-  supplier list and bad debt are **dropped until Morpho REST adds them**; borrowers /
-  collateral at risk return when REST `/positions/health` ships. Restore steps and
+  transaction tables, the users KPI, allocate / deallocate transaction rows, market
+  liquidations, the full supplier list and bad debt are **dropped until Morpho REST adds
+  them**. The Allocation tab's **Allocation history** chart reads REST `caps/history`
+  (per-market live position over time, one call). Borrowers / collateral at risk read
+  REST `/positions/health`, which is on Morpho's **private** host only: they show once
+  `MORPHO_API_KEY` is set. Restore steps and
   trade-offs: `docs/morpho-rest-migration.md`. Never add a GraphQL query.
 - **Request budget:** REST has one route per token / market: run them through the
   helpers (cached, 8–10 concurrent), reuse the vault snapshot, and keep the markets
