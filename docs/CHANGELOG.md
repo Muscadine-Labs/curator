@@ -13,6 +13,13 @@ Append-only session log. Newest first. Keep entries short; link files.
 - Allocation tab: **Allocation history** chart (`AllocationHistoryChart`, `GET /api/vaults/[id]/allocation-history`, `lib/morpho/vault-v2-caps-history.ts` + test). One REST `caps/history` read per vault; stacked live position per market. The allocate / deallocate list stays dropped (no REST route).
 - Docs: `/positions/health` (borrowers, collateral at risk) and `/blue/markets/{m}/vaults` are on Morpho's private host; setting `MORPHO_API_KEY` turns borrowers and collateral at risk on with no code change.
 
+## 2026-11-29 — Dependency patch bumps, repo 1.6.11
+
+- `viem` 2.58.8 (still on ox 0.14.67), `recharts` 3.11.2, `lucide-react` 1.83.0, `@safe-global/protocol-kit` 8.0.12, `vite` 8.4.0, `@types/node` 26.6.11, `postcss` override `>=8.5.34`.
+- Held back on purpose: ESLint 10 / `@eslint/js` 10, TypeScript 7, ox 1 (same reasons as 1.6.10).
+- Repo version `1.6.10` → `1.6.11`.
+- `overrides` trimmed to entries that change the tree (fresh resolution compared with and without each): wagmi / `@wagmi/*` and the redundant Dependabot / picomatch pins removed; `sharp` 0.35.6 and `ws` 8.23.1.
+
 ## 2026-11-25 — Off Morpho GraphQL: every read is REST
 
 - New REST layer: `rest-client.ts` (cache, retries, stale-on-rate-limit), `rest-data.ts`, `rest-markets.ts`, `rest-vault.server.ts` (one 30s snapshot per vault shared by list, detail, governance, risk, markets), `lib/defillama/historical-prices.ts` (historical USD).
@@ -21,6 +28,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 - Dropped until Morpho REST adds them (no paid RPC or indexer): holders, vault and protocol transaction tables, the dashboard Users KPI, market liquidations, full supplier list, bad debt, Morpho warnings, oracle creation date. Borrowers and collateral at risk return when `/positions/health` ships.
 - Checked against the GraphQL branch on all six vaults: list, detail, governance and risk inputs identical; risk scores within 0.2; treasury revenue to the cent; protocol TVL history identical. Details and restore steps: `docs/morpho-rest-migration.md`.
 
+## 2026-11-25 — Dependency patch bumps, repo 1.6.10
+
+- `@types/node` 26.6.10, `@types/react` 19.3.3, `lucide-react` 1.80.0, `vitest` 5.1.2. Only those packages (and vitest's own `@vitest/*`) changed in the lockfile.
+- Held back on purpose: ESLint 10 / `@eslint/js` 10 (eslint-config-next plugins), TypeScript 7 (typescript-eslint peers `<6.1.0`), ox 1 (viem 2.58.6 needs ox 0.14.67).
+- Repo version `1.6.9` → `1.6.10`.
 ## 2026-11-25 — Review fixes on the Dec 2 migration
 
 - A pending management fee change was labelled from the per-second calldata rate (2%/yr read as 0.00%). `describePendingDecoded` now shows it per year (`managementFeePerSecondToYearPercent`).
