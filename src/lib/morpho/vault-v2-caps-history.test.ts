@@ -70,6 +70,36 @@ describe('buildAllocationHistory', () => {
   });
 });
 
+describe('buildAllocationHistory gaps', () => {
+  it('carries a market forward over a timestamp only other markets have', () => {
+    const out = buildAllocationHistory([
+      {
+        cap_id: '0x1',
+        cap_type: 'marketV1',
+        market_id: MARKET_A,
+        history: [
+          { timestamp: 1, allocation: '5' },
+          { timestamp: 2, allocation: '6' },
+        ],
+      },
+      {
+        cap_id: '0x2',
+        cap_type: 'marketV1',
+        market_id: MARKET_B,
+        history: [
+          { timestamp: 2, allocation: '1' },
+          { timestamp: 3, allocation: '2' },
+        ],
+      },
+    ]);
+    expect(out.points).toEqual([
+      { timestamp: 1, allocations: { [MARKET_A]: '5' } },
+      { timestamp: 2, allocations: { [MARKET_A]: '6', [MARKET_B]: '1' } },
+      { timestamp: 3, allocations: { [MARKET_A]: '6', [MARKET_B]: '2' } },
+    ]);
+  });
+});
+
 describe('isAllocationHistoryLookback', () => {
   it('accepts only the supported lookbacks', () => {
     expect(isAllocationHistoryLookback('seven_days')).toBe(true);

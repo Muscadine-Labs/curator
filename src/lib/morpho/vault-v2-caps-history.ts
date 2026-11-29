@@ -42,6 +42,7 @@ export type RestCapHistoryRow = {
 };
 
 export type AllocationHistoryMarket = {
+  /** First cap seen for this market; a market behind two adapters is summed under one entry. */
   capId: string;
   marketId: string;
   adapterAddress: string | null;
@@ -51,7 +52,11 @@ export type AllocationHistoryMarket = {
 export type AllocationHistoryPoint = {
   /** Unix seconds. */
   timestamp: number;
-  /** Raw allocation (base units, decimal string) keyed by `marketId`; absent = not indexed yet. */
+  /**
+   * Raw allocation (base units, decimal string) keyed by `marketId`. A market missing at a
+   * timestamp other markets have is carried forward from its previous sample; absent = no
+   * sample yet.
+   */
   allocations: Record<string, string>;
 };
 
@@ -108,9 +113,15 @@ export function buildAllocationHistory(rows: readonly RestCapHistoryRow[]): Allo
     }
   }
 
+  // Carry each market forward over timestamps it lacks (e.g. REST's off-grid "now" point on
+  // one cap only), so a gap never draws as a deallocation to zero.
+  const carried: Record<string, string> = {};
   const points = [...byTimestamp.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([timestamp, allocations]) => ({ timestamp, allocations }));
+    .map(([timestamp, sampled]) => {
+      Object.assign(carried, sampled);
+      return { timestamp, allocations: { ...carried } };
+    });
 
   return { markets, points };
 }

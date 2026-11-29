@@ -92,11 +92,18 @@ export function AllocationHistoryChart({
   const hourly = lookback === 'seven_days';
 
   const { series, rows, rawByTimestamp } = useMemo(() => {
-    const rawMap = new Map<number, Record<string, string>>();
+    const rawMap = new Map<number, Record<string, bigint>>();
     if (!data || data.points.length === 0) return { series: [], rows: [], rawByTimestamp: rawMap };
-    const last = data.points[data.points.length - 1];
+    // Rank by peak allocation in the window, so a market emptied lately still gets its own band.
+    const peak = new Map<string, bigint>();
+    for (const p of data.points) {
+      for (const m of data.markets) {
+        const v = rawOf(p.allocations[m.marketId]);
+        if (v > (peak.get(m.marketId) ?? BigInt(0))) peak.set(m.marketId, v);
+      }
+    }
     const ranked = [...data.markets].sort((a, b) => {
-      const diff = rawOf(last.allocations[b.marketId]) - rawOf(last.allocations[a.marketId]);
+      const diff = (peak.get(b.marketId) ?? BigInt(0)) - (peak.get(a.marketId) ?? BigInt(0));
       return diff > BigInt(0) ? 1 : diff < BigInt(0) ? -1 : 0;
     });
     const shown = ranked.slice(0, MAX_SERIES);
@@ -109,16 +116,22 @@ export function AllocationHistoryChart({
     if (rest.length > 0) {
       seriesList.push({ key: OTHER_KEY, label: `Other markets (${rest.length})`, color: OTHER_COLOR });
     }
+    // Floats only for the plotted y values; tooltips format the raw bigints.
     const scale = 10 ** assetDecimals;
     const chartRows = data.points.map((p) => {
-      const row: Record<string, number | string> = { timestamp: p.timestamp };
-      for (const m of shown) row[m.marketId] = Number(rawOf(p.allocations[m.marketId])) / scale;
+      const row: Record<string, number> = { timestamp: p.timestamp };
+      const raw: Record<string, bigint> = {};
+      for (const m of shown) {
+        raw[m.marketId] = rawOf(p.allocations[m.marketId]);
+        row[m.marketId] = Number(raw[m.marketId]) / scale;
+      }
       if (rest.length > 0) {
         let other = BigInt(0);
         for (const m of rest) other += rawOf(p.allocations[m.marketId]);
+        raw[OTHER_KEY] = other;
         row[OTHER_KEY] = Number(other) / scale;
       }
-      rawMap.set(p.timestamp, p.allocations);
+      rawMap.set(p.timestamp, raw);
       return row;
     });
     return { series: seriesList, rows: chartRows, rawByTimestamp: rawMap };
@@ -173,23 +186,20 @@ export function AllocationHistoryChart({
           <Tooltip
             content={({ active, payload, label }) => {
               if (!active || !payload?.length) return null;
-              const row = payload[0].payload as Record<string, number | string>;
-              const raw = rawByTimestamp.get(Number(row.timestamp)) ?? {};
+              const row = payload[0].payload as Record<string, number>;
+              const raw = rawByTimestamp.get(row.timestamp) ?? {};
               return (
                 <div className="max-w-xs rounded-lg border bg-background p-2 shadow-md">
                   <p className="mb-1 text-xs font-medium">{formatTick(Number(label), true)} UTC</p>
                   {series.map((s) => {
-                    const amount =
-                      s.key === OTHER_KEY
-                        ? null
-                        : formatRawTokenAmount(rawOf(raw[s.key]), assetDecimals, displayDecimals);
+                    const amount = formatRawTokenAmount(raw[s.key] ?? BigInt(0), assetDecimals, displayDecimals);
                     return (
                       <p key={s.key} className="flex justify-between gap-3 text-xs">
                         <span className="truncate" style={{ color: s.color }}>
                           {s.label}
                         </span>
                         <span className="tabular-nums">
-                          {amount ?? formatCompactNumber(Number(row[s.key] ?? 0))} {assetSymbol}
+                          {amount} {assetSymbol}
                         </span>
                       </p>
                     );
