@@ -673,7 +673,8 @@ chains, so with Base-only config it stays 8453 and the hint would never show. Th
 ### 4.4.1 Morpho REST notes (do not regress)
 
 GraphQL is gone; the old schema-drift table no longer applies. REST facts that
-bit during the migration (full list in `docs/morpho-rest-migration.md` §5):
+bit during the migration (full list in `docs/morpho-rest-migration.md` §6; every GraphQL
+field REST lacks, with the RPC check and the route to watch for, is the §5 gap register):
 
 - REST silently ignores unknown query params: check names against
   https://docs.morpho.org/openapi.json.

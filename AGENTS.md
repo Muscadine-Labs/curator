@@ -56,8 +56,9 @@ npm run build   # next build
   them**. The Allocation tab's **Allocation history** chart reads REST `caps/history`
   (per-market live position over time, one call). Borrowers / collateral at risk read
   REST `/positions/health`, which is on Morpho's **private** host only: they show once
-  `MORPHO_API_KEY` is set. Restore steps and
-  trade-offs: `docs/morpho-rest-migration.md`. Never add a GraphQL query.
+  `MORPHO_API_KEY` is set. Restore steps,
+  trade-offs and the gap register (§5: each missing field, whether a cheap RPC read could
+  fill it, what route to watch for): `docs/morpho-rest-migration.md`. Never add a GraphQL query.
 - **Request budget:** REST has one route per token / market: run them through the
   helpers (cached, 8–10 concurrent), reuse the vault snapshot, and keep the markets
   browser's 2-minute cache (≈110 calls per refresh; public limit 333 req/min sustained).

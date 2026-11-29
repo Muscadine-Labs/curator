@@ -85,7 +85,36 @@ Each: what went away, what is shown now, how to restore.
 ### 4.6 Morpho `warnings`, oracle creation date / indexed type
 - **Now:** empty / null. Restore from REST if added.
 
-## 5. Notes for future reads
+## 5. Gap register: GraphQL fields REST does not have
+
+Checked 2026-11-29 against https://docs.morpho.org/openapi.json. For each gap: could one cheap
+on-chain read (a multicall curator already makes, or one more call in it) fill it? If yes it
+would be added; if not, it stays dropped until Morpho adds a field. **Re-check the spec before
+touching a row**: Morpho keeps adding routes, and private routes (`private.api.morpho.org`,
+needs `MORPHO_API_KEY`) are marked `security: ApiKeyAuth`.
+
+| GraphQL field | Used for | REST today | Cheap RPC? | Decision | Watch for |
+| --- | --- | --- | --- | --- | --- |
+| Vault `positions` (all holders) | Holders section, Users KPI, depositor count | Per user only | **No.** Holders come from `Transfer` logs over the vault's life; free Alchemy caps `eth_getLogs` at 10 blocks | Dropped (§4.1) | A vault positions / holders route |
+| `vaultV2transactions` (vault-wide) | Vault and protocol transaction tables | Per user only (`/position/activity`) | **No** (same logs) | Dropped (§4.2) | A vault-wide `/activity` route |
+| `vaultV2AllocationTransactions` | Allocate / deallocate list, Activity rows | `/caps/history` (balances) | **No** (`Allocate` / `Deallocate` logs) | Balances chart from `caps/history`; moves dropped (§4.3) | Allocation transactions route |
+| Market borrowers, collateral at risk | Market detail | **Private** `/positions/health` | Not needed | On with `MORPHO_API_KEY` (§4.4) | — |
+| Market suppliers (all) | Suppliers table | **Private** `/blue/markets/{m}/vaults` (vault addresses only) | Partly: amounts would be one more `/allocations` read per vault, not RPC; EOA suppliers need logs | Muscadine vaults only (§4.4) | Supplier positions route |
+| Market liquidations | Recent liquidations | None | **No** (`Liquidate` logs) | Dropped (§4.4) | Liquidations route |
+| `realizedBadDebt` / `badDebt` | Risk "bad debt ⇒ F" override, detail rows | None | **No.** Blue keeps no bad-debt total in storage; it is only in `Liquidate` events. Unrealized bad debt needs every position (private health route) | `null` (§4.5) | A bad debt field on market state |
+| Market `warnings`, vault `warnings` | Detail badges | None | **No.** Morpho's off-chain checks | Empty (§4.6) | — |
+| Oracle creation date, indexed oracle type | Oracle panel | None | Type: already decoded on chain. Date: **no** (contract creation needs an explorer or trace API) | Type on chain; date null (§4.6) | — |
+| Vault `listed` | Vault status | None | **No** (off-chain curation) | Status stays "paused" (§3) | A `listed` flag on `/v0/vaults-v2/{v}` |
+| Market `sizeUsd` | Browser size column | None | **No** (Morpho's own measure) | Supply USD (§3) | — |
+| Unlisted Blue markets no vault caps | Browser | `/v0/blue/markets` lists them (omit `listed`), but with no state: one `/state` read each | Not needed (REST has them); the cost is REST calls, not RPC: one per market against a 333 req/min sustained limit | Not shown (§3) | Market state included in the list route |
+| Rate at target history | Rates chart | Current rate at target only | **No** (archive reads at past blocks) | Current value only (§2) | `rate_at_target` in `state/history` |
+| Historical USD (`*Usd` per point) | Charts, treasury statement | Spot only | **No** (Chainlink rounds per point) | DefiLlama daily prices (§1) | A token price history route |
+| Rewards | APY | None | **No** (Merkl off-chain) | 0 (§3) | — |
+
+Writes and on-chain overlays (caps, booked allocation, idle cash, live positions, pending
+`executableAt`, oracle decode) never depend on any of these.
+
+## 6. Notes for future reads
 
 - REST amounts are integer strings. `share_price_ray` is decimals-adjusted (assets per share × 1e27); raw share → asset conversions use `total_assets / total_supply`.
 - `management_fee_wad` and `setManagementFee` calldata are **per second** (× 31,536,000 for a year).
