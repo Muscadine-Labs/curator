@@ -1,4 +1,4 @@
-import { MorphoRestError, morphoRestGet, morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
+import { MorphoRestError, isMorphoRestNotFound, morphoRestGet, morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
 import { rawToNumber, toBigInt, tryGetRestTokenPriceUsd, type RestMarket } from '@/lib/morpho/rest-data';
 import { loadMarketCollateralAssets, loadMarketDetails, loadPrices, type MarketDetails } from '@/lib/morpho/rest-markets';
 import { loadRestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
@@ -134,8 +134,12 @@ async function fetchMuscadineMarketIndex(chainId: number): Promise<MuscadineInde
             index.set(key, existing);
           }
         }
-      } catch {
-        /* skip a vault whose REST read failed */
+      } catch (error) {
+        // Only a vault Morpho does not index (404) is skipped. Any other failure fails the
+        // index (not cached), because the browser selects markets from it: a dropped vault
+        // would silently remove its unlisted markets from a cached browser list.
+        if (isMorphoRestNotFound(error)) return;
+        throw error;
       }
     })
   );

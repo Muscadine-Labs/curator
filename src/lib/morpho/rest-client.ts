@@ -63,6 +63,30 @@ export type MorphoRestOptions = {
 type Envelope<T> = { data: T; cursor?: string | null };
 type CacheEntry = { expiresAt: number; body: Envelope<unknown> };
 
+/**
+ * Process-wide cap on Morpho REST requests in flight. Per-call pools (`mapWithConcurrency`) bound
+ * one fan-out, but several routes or vault snapshots running together would still add up; this
+ * bounds them all (AGENTS.md request budget). A slot is held only while a fetch is open, never
+ * across a retry wait or a caller's own awaits, so nested reads cannot deadlock.
+ */
+const MAX_CONCURRENT_REQUESTS = 10;
+let activeRequests = 0;
+const waiting: Array<() => void> = [];
+
+async function acquireRequestSlot(): Promise<void> {
+  if (activeRequests < MAX_CONCURRENT_REQUESTS) {
+    activeRequests += 1;
+    return;
+  }
+  await new Promise<void>((resolve) => waiting.push(resolve));
+}
+
+function releaseRequestSlot(): void {
+  const next = waiting.shift();
+  if (next) next();
+  else activeRequests -= 1;
+}
+
 const memoryCache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<Envelope<unknown>>>();
 
@@ -116,6 +140,9 @@ async function requestOnce(
 
   for (let attempt = 1; attempt <= MORPHO_MAX_RETRIES; attempt++) {
     let response: Response;
+    let body: Envelope<unknown> | null = null;
+    // The timeout starts once a slot is held, so time spent queued does not count against it.
+    await acquireRequestSlot();
     try {
       response = await fetch(url, {
         headers: { accept: 'application/json', ...headers },
@@ -124,7 +151,9 @@ async function requestOnce(
           ? { next: { revalidate, ...(options.tags ? { tags: options.tags } : {}) } }
           : { cache: 'no-store' as const }),
       });
+      if (response.ok) body = (await response.json().catch(() => null)) as Envelope<unknown> | null;
     } catch (error) {
+      releaseRequestSlot();
       lastError = new MorphoRestError(
         `Morpho REST request failed: ${error instanceof Error ? error.message : String(error)}`,
         0
@@ -135,9 +164,9 @@ async function requestOnce(
       }
       break;
     }
+    releaseRequestSlot();
 
     if (response.ok) {
-      const body = (await response.json().catch(() => null)) as Envelope<unknown> | null;
       if (!body || typeof body !== 'object' || !('data' in body)) {
         throw new MorphoRestError('Morpho REST response has no data', response.status);
       }

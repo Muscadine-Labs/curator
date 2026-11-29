@@ -37,6 +37,23 @@ describe('morphoRestGet cache and retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps at most 10 Morpho requests in flight across callers', async () => {
+    let active = 0;
+    let peak = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 5));
+        active -= 1;
+        return ok({ data: { v: 1 } });
+      })
+    );
+    await Promise.all(Array.from({ length: 30 }, (_, i) => morphoRestGet(`/v0/limit/${i}`)));
+    expect(peak).toBe(10);
+  });
+
   it('never caches per-wallet reads', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(ok({ data: 1 })).mockResolvedValueOnce(ok({ data: 2 }));
     vi.stubGlobal('fetch', fetchMock);

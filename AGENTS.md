@@ -61,7 +61,8 @@ npm run build   # next build
   fill it, what route to watch for): `docs/morpho-rest-migration.md`. Never add a GraphQL query.
 - **No static fallbacks:** no guessed decimals, no assumed prices. A failed Morpho read fails (or the field is unknown); only a token Morpho genuinely does not price (404) has no USD value.
 - **Request budget:** REST has one route per token / market: run them through the
-  helpers (cached, 8–10 concurrent), reuse the vault snapshot, and keep the markets
+  helpers (cached, 8–10 concurrent; `rest-client.ts` also caps requests in flight at 10
+  process-wide), reuse the vault snapshot, and keep the markets
   browser's 2-minute cache (≈110 calls per refresh; public limit 333 req/min sustained).
   The server `publicClient` multicall-batches same-tick reads; refetch with
   `cancelRefetch: false` when a mount fetch may already be running.

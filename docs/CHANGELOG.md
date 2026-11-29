@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — Codex round 5: global REST limit; market index fails instead of shrinking
+
+- `rest-client.ts` caps Morpho REST requests in flight at 10 for the whole process (a slot is held only while a fetch is open), so concurrent vault snapshots, routes and per-call pools cannot add up past the request budget. Test in `rest-client.test.ts`.
+- `fetchMuscadineMarketIndex`: a failed vault snapshot fails the index (not cached) instead of silently dropping that vault's markets from the browser list; only a 404 is skipped.
+
 ## 2026-11-29 — Supply APY matches Morpho's blue-sdk
 
 - Supply APY is now `rateToApy(borrowRate × utilization × (1 − fee))` (blue-sdk `Market.getSupplyApy`), in `marketRates` and the IRM curve. It was the compounded borrow APY × utilization × (1 − fee), which overstates supplier yield (20% borrow APY, 90% utilization, 10% fee: 16.2% vs 15.91%). Codex flagged this twice; the first decline was wrong.
