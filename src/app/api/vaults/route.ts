@@ -11,6 +11,7 @@ import { handleApiError } from '@/lib/utils/error-handler';
 import { createRateLimitMiddleware, RATE_LIMIT_REQUESTS_PER_MINUTE, MINUTE_MS } from '@/lib/utils/rate-limit';
 import { loadRestVaultSnapshot, type RestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
 import { getAddress } from 'viem';
+import { isMorphoRestNotFound } from '@/lib/morpho/rest-client';
 import { logger } from '@/lib/utils/logger';
 import { mergeApiCacheHeaders, API_CACHE_MAX_AGE_MS } from '@/lib/api/response-cache';
 import { withServerResponseCache } from '@/lib/api/server-response-cache';
@@ -158,16 +159,18 @@ export async function GET(request: Request) {
       const addresses = vaultConfigs.map((v) => getAddress(v.address));
       const configuredAddressSet = new Set(addresses.map((a) => a.toLowerCase()));
 
-      // One shared REST snapshot per vault (cached 30s; the vault pages reuse it). A vault whose
-      // read fails is left out of the list, like a vault GraphQL did not return.
+      // One shared REST snapshot per vault (cached 30s; the vault pages reuse it). Only a vault
+      // Morpho does not index (404) is left out. Any other failure fails the whole list, so a
+      // shortened list is never cached as complete (the old GraphQL batch did the same).
       const snapshots = await Promise.all(
         vaultConfigs.map((v) =>
           loadRestVaultSnapshot(v.chainId ?? BASE_CHAIN_ID, v.address).catch((error: unknown) => {
+            if (isMorphoRestNotFound(error)) return null;
             logger.warn('Morpho REST read failed for a listed vault', {
               address: v.address,
               error: error instanceof Error ? error.message : String(error),
             });
-            return null;
+            throw error;
           })
         )
       );

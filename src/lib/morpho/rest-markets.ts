@@ -100,7 +100,7 @@ export async function loadMarketDetails(
 /** Spot USD price per token (lowercase address); a token with no price is left out. */
 export async function loadPrices(chainId: number, tokens: readonly string[]): Promise<Map<string, number>> {
   const unique = [...new Set(tokens.map((t) => t.toLowerCase()))];
-  const prices = await Promise.all(unique.map((t) => tryGetRestTokenPriceUsd(chainId, t)));
+  const prices = await mapWithConcurrency(unique, MARKET_CONCURRENCY, (t) => tryGetRestTokenPriceUsd(chainId, t));
   const out = new Map<string, number>();
   unique.forEach((token, i) => {
     const price = prices[i];

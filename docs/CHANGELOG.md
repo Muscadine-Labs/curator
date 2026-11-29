@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — Codex round 4: no truncated vault list; bounded browser prices
+
+- `/api/vaults`: a failed vault snapshot read fails the list (error, not cached) instead of silently dropping the row; only a vault Morpho does not index (404) is left out.
+- `loadPrices` (markets browser) runs price reads through the bounded worker pool.
+
 ## 2026-11-29 — Codex round 3: no spot price for past days, no synthetic TVL points
 
 - Vault history and protocol TVL: a past day with no DefiLlama price has no USD point (only the last 24h use spot); protocol stats report unpriced days in `warning` (uncached) instead of valuing them at today's price.
