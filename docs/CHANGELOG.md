@@ -4,6 +4,12 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — Dependency patch bumps, repo 1.6.11
+
+- `viem` 2.58.8 (still on ox 0.14.67), `recharts` 3.11.2, `lucide-react` 1.83.0, `@safe-global/protocol-kit` 8.0.12, `vite` 8.4.0, `@types/node` 26.6.11, `postcss` override `>=8.5.34`.
+- Held back on purpose: ESLint 10 / `@eslint/js` 10, TypeScript 7, ox 1 (same reasons as 1.6.10).
+- Repo version `1.6.10` → `1.6.11`.
+
 ## 2026-11-25 — Dependency patch bumps, repo 1.6.10
 
 - `@types/node` 26.6.10, `@types/react` 19.3.3, `lucide-react` 1.80.0, `vitest` 5.1.2. Only those packages (and vitest's own `@vitest/*`) changed in the lockfile.
