@@ -1,7 +1,13 @@
 import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
 import { isCollateralCap, isMarketCap } from '@/lib/morpho/cap-utils';
 import { getRestToken, rawToNumber, toBigInt, tryGetRestTokenPriceUsd } from '@/lib/morpho/rest-data';
-import { loadMarketCollateralAssets, loadMarketDetails, type MarketDetails } from '@/lib/morpho/rest-markets';
+import {
+  MARKET_CONCURRENCY,
+  loadMarketCollateralAssets,
+  loadMarketDetails,
+  mapWithConcurrency,
+  type MarketDetails,
+} from '@/lib/morpho/rest-markets';
 import { logger } from '@/lib/utils/logger';
 
 /**
@@ -69,8 +75,8 @@ export async function enrichMarketCapParams(caps: CapInfo[], chainId: number): P
   if (ids.length === 0) return caps;
 
   const markets = new Map<string, MarketDetails>();
-  await Promise.all(
-    ids.map(async (id) => {
+  // Bounded like `loadMarketDetails` (AGENTS.md request budget): governance and risk both call this.
+  await mapWithConcurrency(ids, MARKET_CONCURRENCY, async (id) => {
       try {
         const [m] = await loadMarketDetails(chainId, [id]);
         if (m) markets.set(id, m);
@@ -80,23 +86,23 @@ export async function enrichMarketCapParams(caps: CapInfo[], chainId: number): P
           error: error instanceof Error ? error.message : String(error),
         });
       }
-    })
-  );
+    });
   const tokens = [
     ...new Set(
       [...markets.values()].flatMap((m) => [m.market.loan_token, m.market.collateral_token ?? ''].filter(Boolean).map((t) => t.toLowerCase()))
     ),
   ];
-  const [prices, collateralById] = await Promise.all([
-    Promise.all(tokens.map(async (t) => [t, await tryGetRestTokenPriceUsd(chainId, t)] as const)).then((e) => new Map(e)),
-    Promise.all([...markets.keys()].map(async (id) => [id, await loadMarketCollateralAssets(chainId, id)] as const)).then(
-      (e) => new Map(e)
-    ),
-  ]);
+  const prices = new Map(
+    await mapWithConcurrency(tokens, MARKET_CONCURRENCY, async (t) => [t, await tryGetRestTokenPriceUsd(chainId, t)] as const)
+  );
+  const collateralById = new Map(
+    await mapWithConcurrency([...markets.keys()], MARKET_CONCURRENCY, async (id) => [id, await loadMarketCollateralAssets(chainId, id)] as const)
+  );
   const collateralUsdOf = (m: MarketDetails): number | null => {
     const raw = collateralById.get(m.marketId);
     const price = m.market.collateral_token ? prices.get(m.market.collateral_token.toLowerCase()) ?? null : null;
-    return raw == null || price == null ? null : rawToNumber(raw, m.collateralToken?.decimals ?? 18) * price;
+    const decimals = m.collateralToken?.decimals;
+    return raw == null || price == null || decimals == null ? null : rawToNumber(raw, decimals) * price;
   };
 
   return caps.map((cap) => {

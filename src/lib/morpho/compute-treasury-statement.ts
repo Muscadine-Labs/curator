@@ -241,6 +241,8 @@ function includeVault(address: string): boolean {
 type FetchedPosition = {
   vault: GqlVault;
   history: GqlHistory | null;
+  /** Days with a balance but no DefiLlama price: their USD is missing, not $0. */
+  unpricedDays: number;
 };
 
 type RestUserPosition = { vault_address?: string | null };
@@ -279,7 +281,10 @@ async function fetchTreasuryPositionHistories(): Promise<FetchedPosition[]> {
           const daily = (points ?? [])
             .filter((p) => Number.isFinite(p.timestamp) && p.timestamp % 86_400 === 0 && p.timestamp >= startTimestamp)
             .sort((x, y) => x.timestamp - y.timestamp);
-          const decimals = vault.asset?.decimals ?? 18;
+          if (vault.asset?.decimals == null) {
+            throw new Error(`Morpho REST returned no asset decimals for ${address}`);
+          }
+          const decimals = vault.asset.decimals;
           const prices = vault.asset?.address
             ? await fetchDailyPricesUsd(BASE_CHAIN_ID, vault.asset.address, startTimestamp)
             : new Map<number, number>();
@@ -293,9 +298,13 @@ async function fetchTreasuryPositionHistories(): Promise<FetchedPosition[]> {
                 : [{ x: p.timestamp, y: Number(formatUnits(BigInt(p.assets ?? '0'), decimals)) * price }];
             }),
           };
+          const unpricedDays = daily.filter(
+            (p) => BigInt(p.assets ?? '0') > BigInt(0) && priceOnDay(prices, p.timestamp) === null
+          ).length;
           return {
             vault: { address, name: vault.name ?? null, asset: vault.asset ?? null },
             history,
+            unpricedDays,
           } satisfies FetchedPosition;
         })
     );
@@ -503,7 +512,10 @@ async function computeTreasuryStatementUncached(): Promise<TreasuryStatementResu
     monthsWithData: statements.length,
   });
 
-  const warning = transferFetch.error
+  const unpricedDays = positions.reduce((sum, p) => sum + p.unpricedDays, 0);
+  const warning = unpricedDays > 0
+    ? `DefiLlama had no price for ${unpricedDays} treasury position-day(s), so their income is missing from USD totals — revenue may be understated. Retry shortly.`
+    : transferFetch.error
     ? 'Treasury deposits and inbound transfers could not be loaded, so capital movements are still in revenue — revenue may be overstated. Retry shortly.'
     : transferFetch.truncated
       ? 'Treasury transfer history was cut off at the page limit, so older deposits and inbound transfers may still be in revenue — revenue may be overstated.'

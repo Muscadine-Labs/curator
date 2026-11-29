@@ -298,7 +298,15 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
   const totalAssets = toBigInt(state.total_assets);
   const performanceFee = wadToFraction(vault.performance_fee_wad) ?? 0;
   const managementFee = managementFeePerYear(vault.management_fee_wad);
-  const gross = instantGrossApy(suppliedByMarket, markets, totalAssets);
+  // Money allocated through a Vault V2 adapter earns the child vault's yield, which the market
+  // math does not cover: then the instant APY is unknown and Morpho's own average is used.
+  const fundsChildVault = caps.some(
+    (cap) =>
+      cap.cap_type === 'adapter' &&
+      adapterTypeName(cap.adapter_kind) !== 'MorphoMarketV1Adapter' &&
+      capSuppliedRaw(cap) > BigInt(0)
+  );
+  const gross = fundsChildVault ? null : instantGrossApy(suppliedByMarket, markets, totalAssets);
   let netApy = gross === null ? null : gross * (1 - performanceFee) - managementFee;
   if (netApy === null) {
     netApy = await getRestVaultApy(chainId, address, 'six_hours').catch(() => null);
@@ -396,7 +404,8 @@ export async function loadRiskPositions(snap: RestVaultSnapshot): Promise<Map<st
       tasks.push(
         (async () => {
           const loanDecimals = m.loanToken.decimals;
-          const collateralDecimals = m.collateralToken?.decimals ?? 18;
+          // Unknown collateral token (failed read) leaves collateral USD unknown, never a guessed scale.
+          const collateralDecimals = m.collateralToken?.decimals ?? null;
           const [collateralRaw, collateralPrice] = await Promise.all([
             loadMarketCollateralAssets(snap.chainId, id),
             m.market.collateral_token ? tryGetRestTokenPriceUsd(snap.chainId, m.market.collateral_token) : Promise.resolve(null),
@@ -414,7 +423,7 @@ export async function loadRiskPositions(snap: RestVaultSnapshot): Promise<Map<st
               collateralAsset: {
                 address: m.market.collateral_token ?? '',
                 symbol: m.collateralToken?.symbol ?? 'Unknown',
-                decimals: collateralDecimals,
+                decimals: collateralDecimals ?? 0, // 0 only when the market has no collateral token
               },
               oracleAddress: m.market.oracle_address,
               oracle: { address: m.market.oracle_address, data: null },
@@ -425,7 +434,7 @@ export async function loadRiskPositions(snap: RestVaultSnapshot): Promise<Map<st
                 supplyAssetsUsd: toLoanUsd(supply),
                 borrowAssetsUsd: toLoanUsd(borrow),
                 collateralAssetsUsd:
-                  collateralRaw === null || collateralPrice === null
+                  collateralRaw === null || collateralPrice === null || collateralDecimals === null
                     ? null
                     : rawToNumber(collateralRaw, collateralDecimals) * collateralPrice,
                 liquidityAssets: cash.toString(),

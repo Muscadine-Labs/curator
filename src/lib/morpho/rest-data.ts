@@ -1,4 +1,4 @@
-import { morphoRestGet, morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
+import { isMorphoRestNotFound, morphoRestGet, morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
 import { API_CACHE_MAX_AGE_SECONDS } from '@/lib/api/response-cache';
 
 /** Typed Morpho REST reads shared by the API routes, each cached for how often it changes. */
@@ -179,8 +179,10 @@ export async function getRestTokenPriceUsd(chainId: number, token: string): Prom
 export async function tryGetRestTokenPriceUsd(chainId: number, token: string): Promise<number | null> {
   try {
     return await getRestTokenPriceUsd(chainId, token);
-  } catch {
-    return null;
+  } catch (error) {
+    // Only a token Morpho does not price is unknown; an outage throws (no made-up price).
+    if (isMorphoRestNotFound(error)) return null;
+    throw error;
   }
 }
 

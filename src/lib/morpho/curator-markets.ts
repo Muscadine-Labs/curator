@@ -270,7 +270,8 @@ export async function fetchCuratorMarketDetail(
   }
 
   const loanDecimals = details.loanToken.decimals;
-  const collateralDecimals = details.collateralToken?.decimals ?? 18;
+  // Unknown collateral token (failed read) leaves collateral USD unknown, never a guessed scale.
+  const collateralDecimals = details.collateralToken?.decimals ?? null;
   const [spotLoanUsd, spotCollateralUsd, collateralRaw, listedCheck, sixHourSupplyApy] = await Promise.all([
     tryGetRestTokenPriceUsd(chainId, details.market.loan_token),
     details.market.collateral_token ? tryGetRestTokenPriceUsd(chainId, details.market.collateral_token) : Promise.resolve(null),
@@ -293,7 +294,7 @@ export async function fetchCuratorMarketDetail(
   const toLoanUsd = (raw: bigint) => (spotLoanUsd === null ? null : rawToNumber(raw, loanDecimals) * spotLoanUsd);
   const borrowRaw = toBigInt(details.state.total_borrow_assets);
   const collateralAssetsUsd =
-    collateralRaw === null || spotCollateralUsd === null
+    collateralRaw === null || spotCollateralUsd === null || collateralDecimals === null
       ? null
       : rawToNumber(collateralRaw, collateralDecimals) * spotCollateralUsd;
   const totalLiquidityUsd =
@@ -308,7 +309,7 @@ export async function fetchCuratorMarketDetail(
     collateralAsset: {
       address: details.market.collateral_token ?? '',
       symbol: listItem.collateralSymbol,
-      decimals: collateralDecimals,
+      decimals: collateralDecimals ?? 0, // 0 only when the market has no collateral token
     },
     oracleAddress: details.market.oracle_address,
     oracle: null,
@@ -353,7 +354,7 @@ export async function fetchCuratorMarketDetail(
         oracleAddress: market.oracleAddress,
         feedHints: undefined,
         loanDecimals,
-        collateralDecimals,
+        collateralDecimals: collateralDecimals ?? 0,
         spotCollateralUsd,
         spotLoanUsd,
         chainId,

@@ -154,7 +154,7 @@ type HealthRow = { user_address?: string | null; collateral_assets?: string | nu
 async function loadBorrowers(
   chainId: number,
   marketId: string,
-  ctx: { lltv: number; borrowAssets: bigint; borrowShares: bigint; loanDecimals: number; collateralDecimals: number; loanPrice: number | null; collateralPrice: number | null }
+  ctx: { lltv: number; borrowAssets: bigint; borrowShares: bigint; loanDecimals: number; collateralDecimals: number | null; loanPrice: number | null; collateralPrice: number | null }
 ): Promise<MarketBorrowerRow[] | null> {
   let rows: HealthRow[];
   try {
@@ -175,7 +175,7 @@ async function loadBorrowers(
       return {
         address: r.user_address!,
         collateral: toBigInt(r.collateral_assets).toString(),
-        collateralUsd: ctx.collateralPrice === null ? null : rawToNumber(r.collateral_assets, ctx.collateralDecimals) * ctx.collateralPrice,
+        collateralUsd: ctx.collateralPrice === null || ctx.collateralDecimals === null ? null : rawToNumber(r.collateral_assets, ctx.collateralDecimals) * ctx.collateralPrice,
         borrowAssets: borrowAssets.toString(),
         borrowAssetsUsd: ctx.loanPrice === null ? null : rawToNumber(borrowAssets, ctx.loanDecimals) * ctx.loanPrice,
         healthFactor,
@@ -262,7 +262,7 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
         borrowAssets,
         borrowShares: toBigInt((state as { total_borrow_shares?: string | null }).total_borrow_shares),
         loanDecimals: loanToken.decimals,
-        collateralDecimals: collateralToken?.decimals ?? 18,
+        collateralDecimals: collateralToken?.decimals ?? null,
         loanPrice,
         collateralPrice,
       }).catch((error: unknown) => {

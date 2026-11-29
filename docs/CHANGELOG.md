@@ -4,6 +4,14 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — No static fallbacks; second Codex round on the REST PR
+
+- `tryGetRestTokenPriceUsd` returns null only when Morpho has no price (404); an outage throws instead of valuing anything with a missing price.
+- A failed collateral token read fails the market (`loadMarketDetails`) instead of guessing 18 decimals; collateral USD is unknown (never a guessed scale) everywhere it is computed.
+- Treasury statement: a vault with no asset decimals throws (was 18); days with a balance but no DefiLlama price are counted and the statement carries a warning (uncached) instead of reading as $0 income.
+- Vault instant APY is unknown (Morpho's 6h average is used) when the vault funds a child vault through a Vault V2 adapter, instead of counting that money at 0%.
+- Cap enrichment (`enrichMarketCapParams`) runs market, price and collateral reads through the bounded worker pool (`mapWithConcurrency`, 10 at a time).
+
 ## 2026-11-29 — Codex review fixes on the REST PR
 
 - `marketRates`: a market with nothing borrowed now reports the curve's borrow rate at 0% utilization (was 0%); supply APY stays 0. Supply APY keeps Morpho's formula (compounded borrow APY × utilization × (1 − fee)). Tests in `rest-data.test.ts`.

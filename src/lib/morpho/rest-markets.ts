@@ -51,9 +51,9 @@ async function shortestApyAverages(chainId: number, marketId: string): Promise<P
  * 6h averages. Throws when a market or its state fails to load, so a table is never short.
  */
 /** Parallel market reads at a time: the browser loads ~100 markets per refresh. */
-const MARKET_CONCURRENCY = 10;
+export const MARKET_CONCURRENCY = 10;
 
-async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
   const worker = async () => {
@@ -80,7 +80,8 @@ export async function loadMarketDetails(
       ]);
       const [loanToken, collateralToken] = await Promise.all([
         getRestToken(chainId, market.loan_token),
-        market.collateral_token ? getRestToken(chainId, market.collateral_token).catch(() => null) : null,
+        // A failed collateral token read fails the market (never a guessed scale); null = no collateral token.
+        market.collateral_token ? getRestToken(chainId, market.collateral_token) : null,
       ]);
       const rates = marketRates(market, state) ?? (await shortestApyAverages(chainId, marketId));
       return {
