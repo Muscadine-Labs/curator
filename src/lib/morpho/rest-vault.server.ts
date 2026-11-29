@@ -24,7 +24,13 @@ import {
   type RestVaultState,
   type RestWithdrawalOptions,
 } from '@/lib/morpho/rest-data';
-import { loadMarketCollateralAssets, loadMarketDetails, type MarketDetails } from '@/lib/morpho/rest-markets';
+import {
+  MARKET_CONCURRENCY,
+  loadMarketCollateralAssets,
+  loadMarketDetails,
+  mapWithConcurrency,
+  type MarketDetails,
+} from '@/lib/morpho/rest-markets';
 import type { GraphCap } from '@/lib/morpho/vault-v2-governance-map';
 
 /**
@@ -389,7 +395,7 @@ export type SnapshotRiskPosition = {
 export async function loadRiskPositions(snap: RestVaultSnapshot): Promise<Map<string, SnapshotRiskPosition[]>> {
   const loanPrice = snap.priceUsd;
   const byAdapter = new Map<string, SnapshotRiskPosition[]>();
-  const tasks: Array<Promise<void>> = [];
+  const tasks: Array<() => Promise<void>> = [];
   const seen = new Set<string>();
   for (const a of snap.allocations.allocations ?? []) {
     if (!a?.adapter_address) continue;
@@ -401,8 +407,7 @@ export async function loadRiskPositions(snap: RestVaultSnapshot): Promise<Map<st
       const m = snap.markets.get(id);
       if (!m || supplied <= BigInt(0) || seen.has(`${adapterKey}:${id}`)) continue;
       seen.add(`${adapterKey}:${id}`);
-      tasks.push(
-        (async () => {
+      tasks.push(async () => {
           const loanDecimals = m.loanToken.decimals;
           // Unknown collateral token (failed read) leaves collateral USD unknown, never a guessed scale.
           const collateralDecimals = m.collateralToken?.decimals ?? null;
@@ -446,10 +451,10 @@ export async function loadRiskPositions(snap: RestVaultSnapshot): Promise<Map<st
             },
           };
           byAdapter.set(adapterKey, [...(byAdapter.get(adapterKey) ?? []), position]);
-        })()
-      );
+      });
     }
   }
-  await Promise.all(tasks);
+  // Bounded like the other REST fan-outs (AGENTS.md request budget).
+  await mapWithConcurrency(tasks, MARKET_CONCURRENCY, (task) => task());
   return byAdapter;
 }

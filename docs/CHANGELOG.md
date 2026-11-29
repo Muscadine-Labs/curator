@@ -4,6 +4,12 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-11-29 — Codex round 3: no spot price for past days, no synthetic TVL points
+
+- Vault history and protocol TVL: a past day with no DefiLlama price has no USD point (only the last 24h use spot); protocol stats report unpriced days in `warning` (uncached) instead of valuing them at today's price.
+- Protocol stats: removed the flat 30-day placeholder trend (no Morpho history → empty chart) and the synthetic T−30d point added to single-point vault lines.
+- `loadRiskPositions` runs collateral / price reads through the bounded worker pool.
+
 ## 2026-11-29 — No static fallbacks; second Codex round on the REST PR
 
 - `tryGetRestTokenPriceUsd` returns null only when Morpho has no price (404); an outage throws instead of valuing anything with a missing price.

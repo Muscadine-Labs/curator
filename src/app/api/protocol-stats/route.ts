@@ -5,11 +5,11 @@ import {
   getVaultAddressesForProtocolStats,
   vaultDisplayName,
 } from '@/lib/config/vaults';
-import { BASE_CHAIN_ID, DAYS_30_MS } from '@/lib/constants';
+import { BASE_CHAIN_ID } from '@/lib/constants';
 import { handleApiError } from '@/lib/utils/error-handler';
 import { createRateLimitMiddleware, RATE_LIMIT_REQUESTS_PER_MINUTE, MINUTE_MS } from '@/lib/utils/rate-limit';
 import { MorphoRestError, morphoRestGet, morphoSelector } from '@/lib/morpho/rest-client';
-import { getRestTokenPriceUsd, getRestVault, getRestVaultState, rawToNumber } from '@/lib/morpho/rest-data';
+import { getRestTokenPriceUsd, getRestVault, getRestVaultState, rawToNumber, toBigInt } from '@/lib/morpho/rest-data';
 import { fetchDailyPricesUsd, priceOnDay } from '@/lib/defillama/historical-prices';
 import { getAddress } from 'viem';
 import { logger } from '@/lib/utils/logger';
@@ -40,6 +40,8 @@ type VaultTvlSeries = {
   name: string;
   address: string;
   data: Array<{ date: string; value: number }>;
+  /** Days with assets but no DefiLlama price: left out of USD, reported in `warning`. */
+  unpricedDays?: number;
 };
 
 function normalizeDailyPoints(
@@ -82,7 +84,9 @@ function appendCurrentTvlPoint(
 
 /**
  * One vault's daily TVL (USD) from Morpho REST `state/history` (inception, daily), each day
- * priced with that day's DefiLlama price (REST has no historical prices; spot fills gaps).
+ * priced with that day's DefiLlama price (REST has no historical prices). A past day with no
+ * price is left out and counted (`unpricedDays`), never valued at today's spot price; only
+ * the last 24h use spot.
  * `'failed'` = a Morpho read errored (not a vault with no TVL).
  */
 async function fetchVaultV2TvlSeries(address: string): Promise<VaultTvlSeries | null | 'failed'> {
@@ -103,11 +107,17 @@ async function fetchVaultV2TvlSeries(address: string): Promise<VaultTvlSeries | 
     if (price === null) return 'failed';
     const decimals = vault.asset.decimals;
     const currentTvl = rawToNumber(state.total_assets, decimals) * price;
+    const nowSec = Date.now() / 1000;
+    let unpricedDays = 0;
     let dataPoints = normalizeDailyPoints(
-      (points ?? []).map((p) => ({
-        x: p.timestamp,
-        y: rawToNumber(p.total_assets, decimals) * (priceOnDay(daily, p.timestamp) ?? price),
-      }))
+      (points ?? []).flatMap((p) => {
+        const usd = priceOnDay(daily, p.timestamp) ?? (nowSec - p.timestamp < 86_400 ? price : null);
+        if (usd === null) {
+          if (toBigInt(p.total_assets) > BigInt(0)) unpricedDays += 1;
+          return [];
+        }
+        return [{ x: p.timestamp, y: rawToNumber(p.total_assets, decimals) * usd }];
+      })
     );
     dataPoints = dataPoints.length
       ? appendCurrentTvlPoint(dataPoints, currentTvl)
@@ -119,6 +129,7 @@ async function fetchVaultV2TvlSeries(address: string): Promise<VaultTvlSeries | 
       name: vaultDisplayName(vault.name, `Vault ${address.slice(0, 6)}...`),
       address: address.toLowerCase(),
       data: dataPoints,
+      unpricedDays,
     };
   } catch (error) {
     if (error instanceof MorphoRestError && error.status === 404) return null;
@@ -128,16 +139,6 @@ async function fetchVaultV2TvlSeries(address: string): Promise<VaultTvlSeries | 
     });
     return 'failed';
   }
-}
-
-function padSinglePointSeries(series: VaultTvlSeries): VaultTvlSeries {
-  if (series.data.length !== 1) return series;
-  const currentPoint = series.data[0];
-  const thirtyDaysAgo = new Date(new Date(currentPoint.date).getTime() - DAYS_30_MS);
-  return {
-    ...series,
-    data: [{ date: thirtyDaysAgo.toISOString(), value: currentPoint.value }, currentPoint],
-  };
 }
 
 export async function GET(request: Request) {
@@ -169,12 +170,14 @@ export async function GET(request: Request) {
     const keepSeries = (results: Array<VaultTvlSeries | null | 'failed'>, addrs: string[]) =>
       results.filter((v, i): v is VaultTvlSeries => {
         if (v === 'failed') failedSources.push(`TVL ${addrs[i]}`);
+        else if (v && v.unpricedDays) failedSources.push(`historical prices for ${v.name} (${v.unpricedDays} days)`);
         return v != null && v !== 'failed';
       });
 
     const tvlByVaultResults = keepSeries(await Promise.all(addresses.map(fetchVaultV2TvlSeries)), addresses);
 
-    const tvlByVault = tvlByVaultResults.map(padSinglePointSeries);
+    // A vault with one point shows one point; no made-up earlier history.
+    const tvlByVault = tvlByVaultResults;
 
     const tvlByAddress = new Map<string, VaultTvlSeries>();
     for (const series of tvlByVaultResults) {
@@ -199,9 +202,7 @@ export async function GET(request: Request) {
     let totalFeesGenerated = 0;
     let totalInterestGenerated = 0;
 
-    // Aggregate the real series only: the synthetic T−30d point that
-    // padSinglePointSeries adds for per-vault lines would show up here as a
-    // one-day TVL spike that never happened.
+    // Aggregate the real series only (no synthetic points).
     const tvlByDate = new Map<string, number>();
     for (const vault of tvlByVaultResults) {
       for (const point of vault.data) {
@@ -212,7 +213,7 @@ export async function GET(request: Request) {
       }
     }
 
-    let tvlTrend = Array.from(tvlByDate.entries())
+    const tvlTrend = Array.from(tvlByDate.entries())
       .map(([date, value]) => ({ date, value }))
       .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
@@ -261,15 +262,8 @@ export async function GET(request: Request) {
       logger.error('Failed to fetch DefiLlama data', error as Error);
     }
 
-    if (tvlTrend.length === 0) {
-      const now = new Date();
-      const thirtyDaysAgo = new Date(now.getTime() - DAYS_30_MS);
-      tvlTrend = Array.from({ length: 30 }, (_, i) => {
-        const date = new Date(thirtyDaysAgo.getTime() + (i * DAYS_30_MS) / 30);
-        return { date: date.toISOString(), value: totalDeposited };
-      });
-      logger.warn('No TVL trend data from Morpho V2, using fallback placeholder');
-    }
+    // No placeholder trend: with no Morpho TVL history the chart stays empty.
+    if (tvlTrend.length === 0) logger.warn('No TVL trend data from Morpho V2');
 
     const stats = {
       /** Set when some Morpho reads failed: totals are understated. */

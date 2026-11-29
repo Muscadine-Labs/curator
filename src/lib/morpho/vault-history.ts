@@ -73,7 +73,8 @@ export function realizedApySeries(
 /**
  * A vault's daily history from Morpho REST (`state/history` + `apy/history`, `inception`
  * lookback: daily, can turn coarser as the vault ages), as `{x, y}` series for
- * `buildV2HistorySeries`. USD is today's spot price × tokens (REST has no historical prices).
+ * `buildV2HistorySeries`. USD is that day's DefiLlama price × tokens (REST has no historical
+ * prices); a past day with no price has no USD point.
  * APY points are Morpho's trailing 30-day averages at that lookback, not per-day APY.
  */
 export async function loadVaultV2HistoricalState(
@@ -95,7 +96,10 @@ export async function loadVaultV2HistoricalState(
     tryGetRestTokenPriceUsd(chainId, vault.asset.address),
     fetchDailyPricesUsd(chainId, vault.asset.address, firstTs),
   ]);
-  const priceAt = (ts: number) => priceOnDay(daily, ts) ?? price;
+  // A past day with no DefiLlama price has no USD (left out), never today's spot price; only
+  // the last 24h use spot.
+  const nowSec = Date.now() / 1000;
+  const priceAt = (ts: number) => priceOnDay(daily, ts) ?? (nowSec - ts < 86_400 ? price : null);
   return {
     asset: { symbol: vault.asset.symbol, decimals },
     historicalState: {
