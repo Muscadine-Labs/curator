@@ -29,6 +29,7 @@ Copy `.env.example` → `.env.local`. See that file for the full list.
 | `ALCHEMY_API_KEY` | Recommended | Server Base RPC (public Base RPC if unset) |
 | `NEXT_PUBLIC_ALCHEMY_API_KEY` | Recommended | Client Base RPC |
 | `NEXT_PUBLIC_APP_URL` | No | App origin (wallet metadata) |
+| `MORPHO_API_KEY` | No | Server-only Morpho REST key: `lib/morpho/rest-client.ts` then uses `private.api.morpho.org` (higher rate limits) |
 | `NEXT_PUBLIC_SAFE_API_KEY` | **Yes for `/curator/gates`** | Safe API: Queue Service (proposals, signatures, proposers) and Transaction Service (executed history, gate whitelist history) |
 | `CURATOR_ADMIN_PASSWORD` | Login | Admin auth and session HMAC (unless `CURATOR_SESSION_SECRET` is set) |
 | `CURATOR_SESSION_SECRET` | No | Optional dedicated HMAC for `curator_session` |
@@ -217,6 +218,12 @@ Getting those semantics wrong is the #1 source of reverts.
   4. Violating a cap reverts. We validate both caps before sending.
 - **Cap data source**: `useVaultV2Governance` (`/api/vaults/[id]/governance`),
   which returns `CapInfo[]` keyed by `id = keccak256(idData)`.
+  **Collateral caps** come from Morpho REST `/allocations` (`collateral_address`,
+  `vault-v2-collateral-caps.server.ts`): GraphQL drops
+  `CollateralCapData.collateralAddress` on 2026-12-02. When that read fails the
+  GraphQL collateral caps are kept (no address, so they cannot be labeled or
+  decreased) and the governance response carries `capsWarning`, shown on the
+  Caps tab and above Sentinel **Decrease caps**. The on-chain overlay re-reads the values.
 - **Cap `idData` vs adapter `data` (critical — do not conflate)**:
   All encoding helpers live in `lib/morpho/v2-id-data.ts`. The vault hashes
   `idData` to get the cap/allocation id; adapter calldata uses different bytes.
@@ -245,7 +252,7 @@ Getting those semantics wrong is the #1 source of reverts.
   a balancing revert; the allocator simply chooses deltas.
 - **Display vs booked allocation** — risk overlay (`overlay-v2-onchain-caps.ts`)
   sets `allocationAssets` / UI `displayAssets` to the adapter's **live position**
-  — Blue adapter `expectedSupplyAssets(marketId)`, fee-wrapper Vault V2 adapter
+  — Blue adapter `expectedSupplyAssets(marketId)`, Vault V2 adapter
   `realAssets()` — so accrued interest shows between rebalances. Only when that
   read fails does it fall back to `max(Morpho position supply, allocation(id))`.
   Do **not** go back to the max as the primary source: right after a
@@ -286,7 +293,7 @@ Getting those semantics wrong is the #1 source of reverts.
   `totalAssets` (`chainTotalRaw`). This is
   **not** a strategy adapter contract, but the UI treats idle as a first-class
   rebalance target alongside **Morpho Blue market** (`MorphoMarketV1Adapter`) rows
-  and, on fee wrappers, a single **Morpho Vault V2** (`MorphoVaultV2Adapter`) row:
+  and any **Morpho Vault V2** (`MorphoVaultV2Adapter`) rows:
   - **Adapters tab** (`VaultV2Adapters.tsx`): always show an **Idle Adapter**
     row (even at $0).
   - **Allocations tab** (`VaultV2Allocations.tsx`): idle is an editable target
@@ -317,49 +324,28 @@ Getting those semantics wrong is the #1 source of reverts.
   - **Risk tab** (`VaultRiskV2.tsx`): idle counts toward **Adapters Count**
     (`strategy adapters + 1`) and appears as its own row (“No strategy risk”).
 
-#### 3.2.1 Fee wrappers (Vault V2 → underlying Vault V2)
+#### 3.2.1 Vault V2 adapters (Vault V2 → child Vault V2)
 
-A **fee wrapper** is a Vault V2 that allocates only to one underlying Vault V2 via
-`MorphoVaultV2Adapter` (GraphQL `__typename`; `type` is `MorphoVaultV2`).
-Morpho GraphQL names the child `innerVault { address name symbol avgNetApy liquidity }`;
-curator maps that to **underlying vault** (`underlying` / `underlyingAddress`).
-Allocate/deallocate `data` is **empty** (`0x` / `EMPTY_ADAPTER_DATA`) — not
-market params. Cap `idData` is still `abi.encode("this", adapterAddress)`.
-`addAdapter` / `removeAdapter` and critical gates are typically abdicated.
-Wrappers are **not listed** on app.morpho.org (`listed: false`). Keep the
-**Open on Morpho** overview link anyway. Morpho docs:
-[Fee Wrapper](https://docs.morpho.org/developers/earn/concepts/fee-wrapper/).
+**Fee wrappers were deleted.** There is no fee-wrapper config (`kind`,
+`underlyingAddress`, `adapterAddress`), no Fee wrapper tab or panel, no
+` (wrapper)` label, no wrapper special case in TVL / user stats, and no
+wrapper adapters in the gate config. Do not add them back.
 
-Config: `kind: 'feeWrapper'` + `underlyingAddress` in `lib/config/vaults.ts`.
-`underlyingAddress` uses the **same env default** as the child strategy vault
-(the strategy vault constant) and is the GraphQL fallback when
-`innerVault` is omitted. Display names are Morpho/on-chain names (`USDC Prime`)
-with a ` (wrapper)` suffix on fee wrappers (`withFeeWrapperLabel`). GraphQL fragments must include `... on MorphoVaultV2Adapter` on
-list, governance, and risk queries — omitting them makes the adapter invisible
-(same failure mode as skipping `marketId`). Do **not** treat wrappers as
-Blue-market strategy vaults. Do **not** sum wrapper TVL into protocol stats —
-deposits sit inside the underlying vault. Unique-user / active-vault KPIs **do**
-include wrappers. Treasury statements **do** include wrappers (their
-performance/management fees). Transact lists wrappers and test vaults with
-their real names.
+A vault may still allocate through a `MorphoVaultV2Adapter` (GraphQL
+`__typename`; `type` is `MorphoVaultV2`) into a child Vault V2. Everything about
+that child comes from Morpho, not config: `innerVault { address name symbol
+avgNetApy liquidity }` maps to **underlying vault** (`underlying`) via
+`mergeUnderlyingVaultInfo` (a configured child only fills in a missing name or
+symbol). Allocate/deallocate `data` is **empty** (`0x` / `EMPTY_ADAPTER_DATA`);
+cap `idData` is `abi.encode("this", adapterAddress)`. GraphQL fragments must
+include `... on MorphoVaultV2Adapter` on list, governance, and risk queries —
+omitting them makes the adapter invisible. Allocation sections: **Idle → Morpho
+Vault V2 → Morpho Blue Market**. The liquidity adapter panel reads the vault's
+own adapters (`usesVaultLiquidityTargets` in `lib/morpho/vault-v2-liquidity.ts`):
+when every adapter is a Vault V2 adapter it offers those adapters or Idle,
+otherwise verified Blue markets. There is no prop for this.
 
-Allocation sections on wrappers: **Idle → Morpho Vault V2**. Writes use empty
-adapter data. Risk grades live on the underlying vault page, not the wrapper.
-Wrapper **viewing** lives on the underlying vault's **Fee wrapper** tab
-(`/vault/[underlying]/fee-wrapper`): condensed TVL / users / history plus
-sub-tabs **Overview** (Morpho-style overview, fees, roles, gates, max rate) /
-**Allocation** (`VaultV2Allocations` with `liquidityAdapterVariant="vault-or-idle"`
-— it renders the single liquidity adapter panel and its own error state; do not
-add a second `VaultV2LiquidityAdapter` beside it) / **Caps / timelocks**
-(`VaultV2Caps` with `preloadedPending` from `useVaultV2Pending`, tab label shows
-the pending count). Visiting a
-fee-wrapper address redirects to that tab. The vaults sidebar and `/vaults`
-list underlyings only. Claim fees on that tab calls `accrueInterest()` on the
-wrapper. The same button on an underlying vault overview claims that vault's
-own performance and management fees.
-
-Keep **skipping** `MetaMorphoAdapter` (V1 MetaMorpho child). That is not a fee
-wrapper.
+Keep **skipping** `MetaMorphoAdapter` (V1 MetaMorpho child).
 
 ### 3.3 Summary of V1 vs V2
 
@@ -390,12 +376,11 @@ Query (`useVaultV2Complete` → BFF + on-chain hooks). Keep the `[address]` segm
 **dynamic**; do not add `generateStaticParams` or SSG — TVL, allocations, caps,
 and risk change continuously and hooks refetch on tab switch and post-tx.
 
-**Tab order**: Overview → Fee wrapper (when configured) → Allocation → Caps → Risk → Timelocks → Sentinel.
+**Tab order**: Overview → Allocation → Caps → Risk → Timelocks → Sentinel.
 The vault header is the vault name, chain, and a more menu (copy address, Morpho, explorer). Tabs are text links under that header. Pending timelock count is on Timelocks and Sentinel.
 Overview holds metrics, fees (incl. Public Allocator fee), risk parameters (max rate, force
 deallocation penalty), roles, gates, and the adapters table, then collapsible activity → holders → recent txs →
-history (10 per page with arrows, default closed); the Fee wrapper tab
-holds condensed wrapper TVL / users / history and Morpho wrapper facts; Risk holds market risk
+history (10 per page with arrows, default closed); Risk holds market risk
 grades; Sentinel holds emergency actions at the bottom.
 
 1. `useVaultV2Complete` fans out to:
@@ -421,18 +406,25 @@ grades; Sentinel holds emergency actions at the bottom.
    `allocationAssets` via `adapterAllocationRaw` (a non-finite governance
    number is unknown, never `BigInt`-ed mid-render).
    **Activity** (`VaultActivityFeed`, `GET /api/vaults/[id]/activity`,
-   `lib/morpho/vault-activity(.server).ts`) merges Morpho
-   `vaultV2AllocationTransactions` (signed `change`, `sender`), pending
-   `pendingConfigs` submits, and executed governance calls from the Owner /
-   Curator / Allocator / Sentinel Safes' Transaction Service history (direct
-   vault calls, vault `multicall`, canonical MultiSend batches; allocations
-   skipped there because Morpho indexes them). Morpho does **not** index
+   `lib/morpho/vault-activity(.server).ts`) merges pending submits and
+   executed governance calls from the Owner / Curator / Allocator / Sentinel
+   Safes' Transaction Service history (direct vault calls, vault `multicall`,
+   canonical MultiSend batches). **Allocations are not listed**, and there is no
+   allocation history on the Allocation tab: Morpho removes
+   `vaultV2AllocationTransactions` on 2026-12-02 and REST has no vault-wide
+   transaction list. A net-per-interval rebuild from market supply shares was
+   built, checked and then dropped (no tx hash or sender, many REST reads); real
+   per-transaction history needs on-chain logs (paid RPC `eth_getLogs` or an
+   indexer). **Pending rows** come from `fetchVaultPendingSubmits` (below).
+   Morpho does **not** index
    governance history; without `NEXT_PUBLIC_SAFE_API_KEY` the feed says so and
-   shows allocations + pending only. A partial Safe read is not cached. Each
+   shows pending submissions only. A partial Safe read is not cached. Each
    Safe's newest 100 executed txs are cached **per Safe** (shared across
    vaults); when a page is full the response carries
    `governanceHistorySince` and the feed says older calls may be missing.
-   Executed submits reconcile with `pendingConfigs` **per call** (tx hash +
+   `pendingHistory` = `unavailable` when that read fails (the feed says so;
+   the result is not cached).
+   Executed submits reconcile with pending submits **per call** (tx hash +
    submitted calldata, `matchPendingConfig`) — a batch can submit several
    configs with different timelocks next to calls that have none. A pending
    config with no `validAt` is never Executable (`pendingStatus` → unknown);
@@ -440,9 +432,8 @@ grades; Sentinel holds emergency actions at the bottom.
    `loadSafeHistory` (per-Safe cache) is also used by `/api/bots/activity`,
    which decodes Safe-sourced candidates from the history calldata instead of
    an RPC `getTransaction`.
-   Filters: type and role (`activityRoles` — an address can hold several).
-   Allocation targets resolve from cap ids (`keccak256(resolveCapIdData)`), most
-   specific id first. Fetches only when the card is opened.
+   Filter: role (`activityRoles` — an address can hold several). Fetches only
+   when the card is opened.
 4. **Caps** — `VaultV2Caps.tsx`. Morpho-style tables grouped **markets →
    collateral → adapters** (Name, Allocation, Absolute cap, Relative cap with
    utilization rings). Embeds `VaultV2Pending` when `pending.length > 0`.
@@ -459,9 +450,19 @@ grades; Sentinel holds emergency actions at the bottom.
    allocator wallet or the Allocator Safe, and apply immediately. Vault caps
    still bind the move. Penalty stays read-only here.
 5. **Timelocks** — `VaultV2Timelocks.tsx`: pending actions (accept / revoke via
-   `VaultV2Pending`) above the read-only delay list. The fee wrapper's
-   Caps / timelocks sub-tab passes `showPending={false}` because its caps block
-   already shows them.
+   `VaultV2Pending`) above the read-only delay list.
+   **Pending source** (`GET /api/vaults/[id]/pending`,
+   `lib/morpho/vault-v2-pending.server.ts`): Morpho GraphQL drops
+   `pendingConfigs.data` and the decoded cap amount on 2026-12-02, and REST
+   `/pending-governance-actions` has no calldata. REST gives the submit tx
+   hashes; each receipt's `Submit` events **from this vault** give the exact
+   calldata (one tx can submit to several vaults); `executableAt(data)` on chain
+   keeps what is still pending (0 once accepted or revoked) and is the `validAt`.
+   `decodePendingCall` (`vault-v2-pending-decode.ts`) decodes the calldata into
+   `VaultV2PendingDecoded` (cap kind from the idData tag). `functionName` is the
+   ABI name (`increaseAbsoluteCap`; GraphQL said `IncreaseAbsoluteCap`). Any
+   failed read throws — a short list must not look complete. A just-submitted
+   change appears once Morpho REST indexes its tx.
 6. **Allocation** — `VaultV2Allocations.tsx` receives `preloadedData`
    (governance) **and** `preloadedRisk`. Its **Liquidity adapter** panel marks
    the current option from governance `liquidityAdapter` / `liquidityData`,
@@ -480,7 +481,7 @@ grades; Sentinel holds emergency actions at the bottom.
      next to name. Utilization, borrow/supply APY, liquidity from `market.state`.
      APY/utilization GraphQL values are **decimals**; multiply by 100 before
      `formatPercentage`.
-   - **MorphoVaultV2Adapter** — fee wrapper underlying vault (empty allocate `data`).
+   - **MorphoVaultV2Adapter** — child Vault V2 from Morpho `innerVault` (empty allocate `data`).
      Name links to `/vault/{underlying}`. Rate column is underlying `avgNetApy`.
    - **Idle** — vault cash row; no on-chain cap; no direct writes.
 7. **Risk** — `VaultAnalyticsPanel` on the **Risk** tab (`/vault/[address]/risk`;
@@ -544,7 +545,7 @@ TTL clamped to 30s; expired keys pruned; loader timeout 40s.
 | Tier | Hooks | Poll | staleTime | Refetch triggers |
 | ---- | ----- | ---- | --------- | ---------------- |
 | Dashboard | protocol stats | 30s | 30s | mount, poll |
-| Indexed vault | history, reallocations, holders, tx, vault list | none | 30s | mount, tab |
+| Indexed vault | history, holders, tx, vault list | none | 30s | mount, tab |
 | On-chain vault | `useVaultV2Risk`, `useVaultV2Governance` | none | 0 | mount (always), vault tab switch (allocations/caps/sentinel/adapters), post-tx, **Rebalance** click |
 
 Hooks use `apiFetch` (`cache: 'no-store'`) to bypass the browser HTTP cache.
@@ -558,7 +559,6 @@ Query keys:
   `vaultV2GovernanceQueryKey(address)` from `lib/hooks/useVaultV2Governance.ts`
   for refetches/invalidations
 - `['vault-v2-pending', address, 'row-id']`
-- `['vault-reallocations', address]`
 - `['markets']`, `['protocol-stats']`
 
 Hooks live in `lib/hooks/` and should be the only entry points for reading
@@ -573,28 +573,27 @@ from `lib/config/vaults.ts` with:
 - `id` — same as vault `address` (for legacy UI keys)
 - `version` — `v1` | `v2` from config `morphoVersion`
 - `listCategory` — optional `prime` | `vineyard` | `frontier` | `test`
-- `kind` — optional `strategy` (default) | `feeWrapper`
-- `underlyingAddress` — child Vault V2 when `kind` is `feeWrapper` (same env
-  default as the strategy vault; GraphQL `innerVault` fallback)
 
 `?includeAll=true` includes test vaults (`excludeFromBusinessViews`); default list
-is business vaults only (including fee wrappers).
+is business vaults only.
 
-Protocol TVL (`getVaultAddressesForProtocolStats`) excludes fee wrappers so
-deposits are not double-counted. Unique users and the active-vault KPI
-(`getActiveVaultAddressesForStats`) include wrappers; wrapper adapter
-contracts are omitted from the user set.
+Protocol TVL (`getVaultAddressesForProtocolStats`) sums every business vault.
+Unique users and the active-vault KPI use `getActiveVaultAddressesForStats`
+(business vaults that are not `inactive`). Holders that are another vault's
+Vault V2 adapter are dropped from the user count and `/api/protocol-users`
+(`findVaultAdapterHolders` in `lib/morpho/vault-adapter-holders.server.ts`: one
+multicall of `parentVault()`, settled answers cached for the process, an RPC
+failure leaves the holders in). No adapter list is kept in config.
 
 **Top nav + Sidebar** — Topbar areas: Overview · Vaults · Markets · Curator ·
 Business (`lib/nav/areas.ts`). Sidebar is **area-scoped**. Under **Vaults**: All
-vaults (`/vaults`), then underlying vaults grouped Prime → Frontier → Vineyard →
-Test. Fee wrappers are omitted from the sidebar and the catalog. The tree comes
+vaults (`/vaults`), then configured vaults grouped Prime → Frontier → Vineyard →
+Test. The tree comes
 from config (`getSidebarNavVaults`), so it renders before any fetch; once the
 vault list (`useVaultList(SIDEBAR_VAULT_LIST_FILTERS)`, same query as the
 catalog) loads, `withFetchedVaultNames` swaps each fallback name for the
 Morpho / on-chain name. The `/vaults`
-catalog (`VaultsCatalog`) uses `groupVaultsByKindAndCategory` on those
-underlyings. Legacy page/API paths still **redirect** via
+catalog (`VaultsCatalog`) uses `groupVaultsByCategory` on the same list. Legacy page/API paths still **redirect** via
 `next.config.ts` (`/vaults/transact` → `/vaults`). Catalog is `/vaults`; vault
 ops are `/vault/[address]/*`. User deposit/withdraw is muscadine-onchain.
 
@@ -896,7 +895,7 @@ Rebater, not as negative revenue.
 | -------- | -------- |
 | V1 MetaMorpho + V2 vault **token** positions for `TREASURY_ADDRESS` | Loose wallet balances (bare USDC/WETH/cbBTC/ETH) |
 | V1 mvUSDC / mvWETH / mvcbBTC (fee accounting only) | Test vaults (`excludeFromBusinessViews`) |
-| Business fee wrappers (performance-fee share mints on the wrapper) | |
+| Any other Morpho vault the treasury holds (e.g. retired fee wrappers), by its asset | |
 | Unknown Morpho vaults whose asset is USDC / WETH / cbBTC | Spam / unknown ERC-20s |
 
 **Treasury wallet:** `TREASURY_ADDRESS` in `lib/morpho/treasury-statement.ts`
@@ -1480,13 +1479,13 @@ components.
 - Curator **skips** `MetaMorphoAdapter` in risk, allocation, sentinel, and adapters
   tabs. If a vault still holds MetaMorpho allocation on-chain, it will not appear in
   rebalance UI and is omitted from `vaultRiskScore` / idle overlay. Strategy vaults
-  use Morpho Blue market adapters; fee wrappers use `MorphoVaultV2Adapter` (not MetaMorpho).
+  use Morpho Blue market adapters; a vault-to-vault allocation uses `MorphoVaultV2Adapter` (not MetaMorpho).
 
-### Fee wrapper GraphQL missing underlying vault
+### Vault V2 adapter missing its underlying vault
 
 - Query `... on MorphoVaultV2Adapter { innerVault { address name } }` on adapters and
-  `liquidityAdapter` (Morpho field name). Allocate/deallocate `data` must be `0x`. Do not sum wrapper TVL
-  into protocol stats. `avgNetApy` is often null until history accumulates — use `netApy`.
+  `liquidityAdapter` (Morpho field name). There is no config fallback. Allocate/deallocate
+  `data` must be `0x`. `avgNetApy` is often null until history accumulates — use `netApy`.
 
 ### V2 adapter count wrong in Risk
 
@@ -1628,7 +1627,6 @@ Ranges in `package.json` match the installed versions. Do not take these majors:
 | Morpho app deep links            | `lib/morpho/morpho-app-links.ts`                         |
 | V2 pending UI                    | `components/morpho/VaultV2Pending.tsx`                    |
 | V2 vault page (tabs)             | `src/app/vault/[address]/page.tsx`                            |
-| Fee wrapper tab                  | `src/app/vault/[address]/fee-wrapper/page.tsx`, `FeeWrapperPanel.tsx`, `GET /api/vaults/[id]/gates` |
 | Blue market types + normalize      | `lib/morpho/blue-market-data.ts` (`asBlueMarketData`) |
 | Client fetch + refetch interval  | `lib/data/api-fetch.ts`, `lib/data/query-config.ts`      |
 | BFF cache headers                | `lib/api/response-cache.ts`, `lib/api/server-response-cache.ts` |
@@ -1737,7 +1735,7 @@ Workspace link: Muscadine on `app.safe.global` (`lib/safe/links.ts`).
    and the Safe's ETH balance first (protocol-kit's own pre-checks). The row is
    marked **executed only after the receipt succeeds**; a revert keeps it queued
    (and its nonce reserved) with the hash linked. Then Curator refetches vault
-   risk, governance, pending, reallocations, overview, and the Safe header/assets
+   risk, governance, pending, overview, and the Safe header/assets
    (`refetch-vault-after-safe-execute.ts` — matches query keys by address
    **case-insensitively**; vault pages key on lowercase config addresses).
    Wallet/chain/threshold errors surface on the row; a ref guard stops a
@@ -2188,7 +2186,7 @@ _Last updated: 2026-11-02. When you change reallocation logic, allocation
 list/filters (§5), caps/adapters display, V2 idData/Sentinel (§3.2, §4.2), tx
 preview, client fetch/cache (§4.3), src/app/API route paths (§2, §4.7, `next.config.ts`
 redirects), Morpho GraphQL field names (§4.4.1), Curator markets browser (§4.7),
-vault list/sidebar (§4.3.1), vault overview/history (share price in §4.4), risk scoring (§4.5), V2 idle/Blue/fee-wrapper display (§3.2.1), pending/emergency
+vault list/sidebar (§4.3.1), vault overview/history (share price in §4.4), risk scoring (§4.5), V2 idle/Blue/Vault V2 adapter display (§3.2.1), pending/emergency
 tabs, wallet stack, Multisig Safe (§13), formatting, CCTP status (§14 removed), global
 density (§16), brain/MCP (`docs/`), or add a new vault interaction, update Sections 3–6, 4.2–4.7, 9–10,
 13–14, 16–18 accordingly, and append `docs/CHANGELOG.md`._

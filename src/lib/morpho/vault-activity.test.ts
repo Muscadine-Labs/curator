@@ -7,7 +7,6 @@ import {
   governanceCallsFromSafeTx,
   matchPendingConfig,
   pendingStatus,
-  signedAllocationAmount,
   sortActivity,
   type VaultActivityRow,
 } from '@/lib/morpho/vault-activity';
@@ -92,17 +91,6 @@ describe('governanceCallsFromSafeTx', () => {
   });
 });
 
-describe('signedAllocationAmount', () => {
-  it('prefers the indexed change', () => {
-    expect(signedAllocationAmount({ type: 'Allocate', assets: 575, change: 576 })).toBe('576');
-    expect(signedAllocationAmount({ type: 'Deallocate', assets: 4, change: -4 })).toBe('-4');
-  });
-  it('signs assets by type when change is missing', () => {
-    expect(signedAllocationAmount({ type: 'Deallocate', assets: '10', change: null })).toBe('-10');
-    expect(signedAllocationAmount({ type: 'Allocate', assets: null, change: null })).toBeNull();
-  });
-});
-
 describe('activityRoles', () => {
   const roles = {
     owner: '0xA',
@@ -158,7 +146,7 @@ describe('summarizeAdapter', () => {
     expect(s.marketsCount).toBe(3);
     expect(s.activeMarketsCount).toBe(2);
   });
-  it('uses the child vault for a fee-wrapper adapter', () => {
+  it('uses the child vault for a Vault V2 adapter', () => {
     const s = summarizeAdapter({
       allocationUsd: 100,
       markets: [],

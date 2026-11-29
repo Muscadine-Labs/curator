@@ -7,6 +7,10 @@ import { handleApiError, AppError } from '@/lib/utils/error-handler';
 import { createRateLimitMiddleware, RATE_LIMIT_REQUESTS_PER_MINUTE, MINUTE_MS } from '@/lib/utils/rate-limit';
 import { BASE_CHAIN_ID, VAULT_V2_GRAPHQL_ADAPTER_LIMIT, VAULT_V2_GRAPHQL_CAPS_LIMIT } from '@/lib/constants';
 import { mapCap, type GraphCap } from '@/lib/morpho/vault-v2-governance-map';
+import {
+  tryFetchCollateralCapsRest,
+  withRestCollateralCaps,
+} from '@/lib/morpho/vault-v2-collateral-caps.server';
 import { enrichCollateralCapSymbols, enrichMarketCapParams } from '@/lib/morpho/fetch-markets-by-id';
 import { overlayV2OnChainCaps } from '@/lib/morpho/overlay-v2-onchain-caps';
 import { resolveMarketOracleAddress } from '@/lib/morpho/market-oracle-address';
@@ -29,7 +33,6 @@ type GraphAdapter = {
   assets?: number | string | null;
   assetsUsd?: number | null;
   forceDeallocatePenalty?: string | number | null;
-  factory?: { address?: string | null } | null;
   metaMorpho?: { address?: string | null; name?: string | null; symbol?: string | null } | null;
   innerVault?: {
     address?: string | null;
@@ -107,6 +110,11 @@ export type VaultV2GovernanceResponse = {
   timelocks: TimelockInfo[];
   /** Present when the Vault V2 Blue Public Allocator is an allocator of this vault. */
   publicAllocator: VaultV2PublicAllocatorState | null;
+  /**
+   * Set when the Morpho REST collateral-cap read failed: token caps then carry no
+   * address, so they cannot be labeled or decreased until the next refresh.
+   */
+  capsWarning: string | null;
 };
 
 export type AdapterInfo = {
@@ -116,7 +124,6 @@ export type AdapterInfo = {
   type: string;
   assets: number | null;
   assetsUsd: number | null;
-  factoryAddress: string | null;
   forceDeallocatePenalty: string | null;
   metaMorpho?: { address: string | null; name: string | null; symbol: string | null } | null;
   underlying?: { address: string | null; name: string | null; symbol: string | null } | null;
@@ -189,7 +196,6 @@ const VAULT_V2_GOVERNANCE_QUERY = gql`
           assets
           assetsUsd
           forceDeallocatePenalty
-          factory { address }
           metaMorpho { address name symbol }
         }
         ... on MorphoMarketV1Adapter {
@@ -203,7 +209,6 @@ const VAULT_V2_GOVERNANCE_QUERY = gql`
           assets
           assetsUsd
           forceDeallocatePenalty
-          factory { address }
           innerVault { address name symbol }
         }
       }
@@ -236,7 +241,6 @@ const VAULT_V2_GOVERNANCE_QUERY = gql`
             assets
             assetsUsd
             forceDeallocatePenalty
-            factory { address }
             metaMorpho { address name symbol }
           }
           ... on MorphoMarketV1Adapter {
@@ -250,7 +254,6 @@ const VAULT_V2_GOVERNANCE_QUERY = gql`
             assets
             assetsUsd
             forceDeallocatePenalty
-            factory { address }
             innerVault { address name symbol }
           }
         }
@@ -284,9 +287,6 @@ const VAULT_V2_GOVERNANCE_QUERY = gql`
                 }
               }
             }
-            ... on CollateralCapData {
-              collateralAddress
-            }
           }
         }
       }
@@ -300,14 +300,11 @@ const VAULT_V2_GOVERNANCE_QUERY = gql`
   }
 `;
 
-function mapAdapter(
-  graph: GraphAdapter | null | undefined,
-  wrapperVaultAddress: string
-): AdapterInfo | null {
+function mapAdapter(graph: GraphAdapter | null | undefined): AdapterInfo | null {
   if (!graph?.address) return null;
 
   const underlyingMerged = isMorphoVaultV2Adapter(graph)
-    ? mergeUnderlyingVaultInfo(wrapperVaultAddress, graph.innerVault)
+    ? mergeUnderlyingVaultInfo(graph.innerVault)
     : null;
 
   return {
@@ -321,7 +318,6 @@ function mapAdapter(
         ? Number(graph.assets)
         : graph.assets,
     assetsUsd: graph.assetsUsd ?? null,
-    factoryAddress: graph.factory?.address ?? null,
     forceDeallocatePenalty:
       graph.forceDeallocatePenalty != null && graph.forceDeallocatePenalty !== ''
         ? String(graph.forceDeallocatePenalty)
@@ -427,7 +423,6 @@ function overlayOnChainLiquidity(
           type: 'Unknown',
           assets: null,
           assetsUsd: null,
-          factoryAddress: null,
           forceDeallocatePenalty: null,
         };
 
@@ -507,29 +502,25 @@ export async function GET(
   try {
     const { id } = await params;
 
-    let address: string;
-    if (isAddress(id)) {
-      address = getAddress(id);
-    } else {
-      const cfg = getVaultByAddress(id);
-      if (!cfg) {
-        throw new AppError('Vault not found', 404, 'VAULT_NOT_FOUND');
-      }
-      address = getAddress(cfg.address);
+    // Only configured vaults, like every other vault route. An unknown address
+    // used to be queried anyway, and Morpho's "No results" error became a 500.
+    const cfg = isAddress(id) ? getVaultByAddress(id) : undefined;
+    if (!cfg) {
+      throw new AppError('Vault not found in configuration', 404, 'VAULT_NOT_FOUND');
     }
+    const address = getAddress(cfg.address);
+    const chainId = cfg.chainId ?? BASE_CHAIN_ID;
 
-    const cfg = getVaultByAddress(address);
-    const chainId = cfg?.chainId ?? BASE_CHAIN_ID;
-
-    const data = await morphoGraphQLClient.request<GraphVaultGovernanceResponse>(
-      VAULT_V2_GOVERNANCE_QUERY,
-      {
+    // Collateral caps come from Morpho REST (GraphQL drops their address on 2026-12-02).
+    const [data, restCollateralCaps] = await Promise.all([
+      morphoGraphQLClient.request<GraphVaultGovernanceResponse>(VAULT_V2_GOVERNANCE_QUERY, {
         address,
         chainId,
         adapterLimit: ADAPTER_LIMIT,
         capLimit: CAPS_LIMIT,
-      }
-    );
+      }),
+      tryFetchCollateralCapsRest(address, chainId),
+    ]);
 
     if (!data.vault) {
       throw new AppError('Vault not found in Morpho API', 404, 'VAULT_NOT_FOUND');
@@ -537,16 +528,16 @@ export async function GET(
 
     const adapters =
       data.vault.adapters?.items
-        ?.map((item) => mapAdapter(item, address))
+        ?.map((item) => mapAdapter(item))
         .filter((a): a is AdapterInfo => a !== null) ?? [];
 
-    let liquidityAdapter = mapAdapter(data.vault.liquidityAdapter, address);
+    let liquidityAdapter = mapAdapter(data.vault.liquidityAdapter);
     let liquidityData = mapLiquidityData(data.vault.liquidityData ?? null);
 
-    const capsRaw =
-      data.vault.caps?.items
-        ?.map(mapCap)
-        .filter((c): c is CapInfo => c !== null) ?? [];
+    const capsRaw = withRestCollateralCaps(
+      data.vault.caps?.items?.map(mapCap).filter((c): c is CapInfo => c !== null) ?? [],
+      restCollateralCaps
+    );
 
     const enrichedCaps = await enrichCollateralCapSymbols(
       await enrichMarketCapParams(capsRaw, chainId),
@@ -636,6 +627,10 @@ export async function GET(
       caps,
       timelocks,
       publicAllocator,
+      capsWarning:
+        restCollateralCaps === null
+          ? 'Token caps could not be loaded from Morpho, so they cannot be labeled or decreased right now. Refresh to retry.'
+          : null,
     };
 
     const responseHeaders = mergeApiOnChainVaultHeaders(rateLimitResult.headers);
