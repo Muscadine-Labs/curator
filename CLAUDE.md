@@ -1556,9 +1556,9 @@ Ranges in `package.json` match the installed versions. Do not take these majors:
 - **ESLint 9** — `eslint@^9.39.5` and `@eslint/js@^9.39.5`. Do **not** upgrade to
   ESLint 10 while using `eslint-config-next`; transitive plugins (`eslint-plugin-react`,
   etc.) still break on removed ESLint 10 APIs.
-- **wagmi 3 / AppKit 2** — `wagmi@3.7.11` (exact: it pins `@wagmi/core` / `@wagmi/connectors` exactly, so a looser range would let `npm update` mismatch them against the overrides), `@reown/appkit*@^2.0.0`,
-  `@wagmi/connectors@8.2.4` (direct, `$` override) and `@wagmi/core` 3.6.9
-  (override). AppKit 2 peers wagmi / `@wagmi/core` ≥3 and `@wagmi/connectors`
+- **wagmi 3 / AppKit 2** — `wagmi@3.7.11` (exact: it pins `@wagmi/core` 3.6.9 / `@wagmi/connectors` 8.2.4 exactly), `@reown/appkit*@^2.0.0`,
+  `@wagmi/connectors@8.2.4` (direct). No wagmi overrides: AppKit only peers them, so the
+  root copies are used. AppKit 2 peers wagmi / `@wagmi/core` ≥3 and `@wagmi/connectors`
   ≥8, so bump them together. Connector SDKs are optional peers in connectors 8:
   `@base-org/account` (2.6.0) and `@coinbase/wallet-sdk` (4.4.0) are exact direct
   deps (the privacy claims depend on those versions) because
@@ -1574,9 +1574,17 @@ Ranges in `package.json` match the installed versions. Do not take these majors:
   `lodash`, `hono`, `socket.io-parser`, `decode-uri-component`, `qr`) were removed.
 - **TypeScript 6** — installed `typescript-eslint` peers `typescript >=4.8.4 <6.1.0`;
   stay on `typescript@^6.0.3` (not 7).
-- **ox 0.14 / Vitest 5** — `ox@0.14.67` (exact: the version viem 2.58.6 depends on; bump both together — `viem` is pinned exact too, so `npm update` cannot pull a viem that needs a newer ox), `vitest@^5.1.1`, with `vite@^8.3.8` because Vitest 5 imports Vite directly. ox 1 stays off.
-- **`sharp` override** — `>=0.35.5`, at or above Next’s optional `sharp@^0.35.4`
+- **ox 0.14 / Vitest 5** — `ox@0.14.67` (exact: the version viem 2.58.8 depends on; bump both together — `viem` is pinned exact too, so `npm update` cannot pull a viem that needs a newer ox), `vitest@^5.1.2`, with `vite@^8.4.0` because Vitest 5 imports Vite directly. ox 1 stays off.
+- **`sharp` override** — `>=0.35.6`, at or above Next’s optional `sharp@^0.35.4`
   (libvips CVEs, GHSA-f88m-g3jw-g9cj).
+- **`overrides` keep only entries that change the tree** (checked 2026-11-29 by resolving
+  fresh without overrides): `ox` (`$ox`; older ox copies otherwise), `valtio`, `sharp`,
+  `use-sync-external-store` (wagmi pins 1.4.0), `ws`, `zod` 4.6.7, `postcss`, and the
+  `@reown/appkit-utils` SDK dedupe. Removed as redundant (the fresh tree is identical):
+  `wagmi` / `@wagmi/*`, `h3`, `axios`, `follow-redirects`, `source-map-js`, `defu`,
+  `flatted`, `js-yaml`, `nanoid`, `browserslist`, `brace-expansion@1` / `@5`, the
+  `picomatch` pins and the `typescript-estree` `minimatch` pin. Before changing one,
+  resolve a scratch copy with and without it and compare.
 - **`eslint.config.mjs`** — official Next.js flat config:
   `eslint-config-next/core-web-vitals` + `eslint-config-next/typescript` (lints all
   `.ts`/`.tsx`, not just `.js`).
