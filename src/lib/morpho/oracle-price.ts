@@ -1,6 +1,7 @@
 import { Address, Abi, parseAbi, zeroAddress } from 'viem';
 import { publicClient, safeContractRead } from '@/lib/onchain/client';
 import type { OracleFeedHints } from '@/lib/morpho/oracle-utils';
+import { tryGetRestOraclePrice } from '@/lib/morpho/rest-data';
 import {
   activeChainlinkSource,
   decodeMorphoOracle,
@@ -91,6 +92,12 @@ export type OraclePriceSnapshot = {
   /** Feeds of the active source. */
   feeds: ChainlinkFeedSnapshot[];
   kind: OracleKind;
+  /**
+   * Where `priceRaw` came from: the oracle's own `price()` on chain, or Morpho's indexed
+   * oracle state when that read failed (`priceUpdatedAt` = when Morpho last saw it change).
+   */
+  priceSource: 'chain' | 'morpho';
+  priceUpdatedAt: number | null;
   /** Price sources: one for V2, primary + backup for a meta oracle. */
   sources: OracleSourceSnapshot[];
   meta: MetaOracleState | null;
@@ -300,12 +307,17 @@ export async function getOraclePriceSnapshot(input: {
   chainId?: number;
 }): Promise<OraclePriceSnapshot | null> {
   const oracleAddr = input.oracleAddress as Address | null;
-  const [priceRaw, decoded, registry] = await Promise.all([
+  const [chainPriceRaw, decoded, registry] = await Promise.all([
     getMorphoOraclePriceRaw(oracleAddr),
     decodeMorphoOracle(input.oracleAddress, input.feedHints),
     getChainlinkFeedRegistry(input.chainId ?? 8453),
   ]);
-  if (!oracleAddr || priceRaw == null) return null;
+  if (!oracleAddr || oracleAddr.toLowerCase() === ZERO) return null;
+  // On-chain price() failed (RPC error): fall back to Morpho's indexed oracle price.
+  const restPrice =
+    chainPriceRaw == null ? await tryGetRestOraclePrice(input.chainId ?? 8453, oracleAddr) : null;
+  const priceRaw = chainPriceRaw ?? restPrice?.priceRaw ?? null;
+  if (priceRaw == null) return null;
 
   const loanPerCollateral = loanPerCollateralFromOraclePrice(
     priceRaw,
@@ -380,6 +392,8 @@ export async function getOraclePriceSnapshot(input: {
     registryAvailable: registry.size > 0,
     feeds,
     kind: decoded.kind,
+    priceSource: chainPriceRaw != null ? 'chain' : 'morpho',
+    priceUpdatedAt: chainPriceRaw != null ? null : (restPrice?.lastUpdatedAt ?? null),
     sources,
     meta: decoded.kind === 'metaOracle' ? decoded.meta : null,
   };

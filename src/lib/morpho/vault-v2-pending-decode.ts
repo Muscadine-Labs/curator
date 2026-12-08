@@ -1,6 +1,7 @@
 import {
   decodeAbiParameters,
   decodeFunctionData,
+  encodeFunctionData,
   keccak256,
   toFunctionSelector,
   type AbiFunction,
@@ -136,5 +137,56 @@ export function decodePendingCall(data: Hex): DecodedPendingCall | null {
       };
     default:
       return { functionName, decoded: { type: 'Unknown' } };
+  }
+}
+
+/** One row of REST `/v0/vaults-v2/{v}/pending-governance-actions`. */
+export type RestPendingAction = {
+  submitted_transaction_hash?: string | null;
+  executable_at_timestamp?: number | null;
+  action_type?: string | null;
+  parameters?: Record<string, unknown> | null;
+};
+
+const big = (v: unknown) => BigInt(String(v));
+
+/** REST `action_type` → Vault V2 function and its arguments, built from `parameters`. */
+const ACTION_ENCODERS: Record<string, (p: Record<string, unknown>) => { functionName: string; args: unknown[] }> = {
+  set_is_allocator: (p) => ({ functionName: 'setIsAllocator', args: [p.account, p.is_allocator] }),
+  set_receive_shares_gate: (p) => ({ functionName: 'setReceiveSharesGate', args: [p.new_gate] }),
+  set_send_shares_gate: (p) => ({ functionName: 'setSendSharesGate', args: [p.new_gate] }),
+  set_receive_assets_gate: (p) => ({ functionName: 'setReceiveAssetsGate', args: [p.new_gate] }),
+  set_send_assets_gate: (p) => ({ functionName: 'setSendAssetsGate', args: [p.new_gate] }),
+  set_adapter_registry: (p) => ({ functionName: 'setAdapterRegistry', args: [p.new_adapter_registry] }),
+  add_adapter: (p) => ({ functionName: 'addAdapter', args: [p.adapter] }),
+  remove_adapter: (p) => ({ functionName: 'removeAdapter', args: [p.adapter] }),
+  increase_timelock: (p) => ({ functionName: 'increaseTimelock', args: [p.selector, big(p.new_duration_seconds)] }),
+  decrease_timelock: (p) => ({ functionName: 'decreaseTimelock', args: [p.selector, big(p.new_duration_seconds)] }),
+  abdicate: (p) => ({ functionName: 'abdicate', args: [p.selector] }),
+  set_performance_fee: (p) => ({ functionName: 'setPerformanceFee', args: [big(p.new_fee_wad)] }),
+  set_management_fee: (p) => ({ functionName: 'setManagementFee', args: [big(p.new_fee_wad)] }),
+  set_performance_fee_recipient: (p) => ({ functionName: 'setPerformanceFeeRecipient', args: [p.new_recipient] }),
+  set_management_fee_recipient: (p) => ({ functionName: 'setManagementFeeRecipient', args: [p.new_recipient] }),
+  increase_absolute_cap: (p) => ({ functionName: 'increaseAbsoluteCap', args: [p.id_data, big(p.new_absolute_cap)] }),
+  increase_relative_cap: (p) => ({ functionName: 'increaseRelativeCap', args: [p.id_data, big(p.new_relative_cap_wad)] }),
+  set_force_deallocate_penalty: (p) => ({
+    functionName: 'setForceDeallocatePenalty',
+    args: [p.adapter, big(p.new_penalty_wad)],
+  }),
+};
+
+/**
+ * The submitted calldata, rebuilt from REST's decoded `parameters`. Null for `unknown` rows
+ * (Morpho could not decode the call), a type not mapped here, or parameters that do not
+ * encode; those are read from the submit transaction's receipt instead.
+ */
+export function encodePendingAction(action: RestPendingAction): Hex | null {
+  const encoder = action.action_type ? ACTION_ENCODERS[action.action_type] : undefined;
+  if (!encoder || !action.parameters) return null;
+  try {
+    const { functionName, args } = encoder(action.parameters);
+    return encodeFunctionData({ abi: vaultV2Abi, functionName, args } as Parameters<typeof encodeFunctionData>[0]);
+  } catch {
+    return null;
   }
 }

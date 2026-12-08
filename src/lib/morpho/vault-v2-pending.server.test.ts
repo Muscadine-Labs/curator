@@ -80,6 +80,32 @@ describe('fetchVaultPendingSubmits', () => {
     await expect(fetchVaultPendingSubmits(VAULT, 8453)).rejects.toThrow('rpc down');
   });
 
+  it('rebuilds decoded rows from REST parameters without reading a receipt', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [
+            {
+              submitted_transaction_hash: TX,
+              executable_at_timestamp: 100,
+              action_type: 'increase_absolute_cap',
+              parameters: { id_data: idData, new_absolute_cap: '5' },
+            },
+          ],
+          cursor: null,
+        }),
+      })
+    );
+    multicall.mockResolvedValue([100n]);
+    const pending = await fetchVaultPendingSubmits(VAULT, 8453);
+    expect(getTransactionReceipt).not.toHaveBeenCalled();
+    expect(pending).toHaveLength(1);
+    expect(pending[0]).toMatchObject({ data: capData, txHash: TX, validAt: 100 });
+  });
+
   it('returns nothing when REST lists no pending actions', async () => {
     vi.stubGlobal(
       'fetch',

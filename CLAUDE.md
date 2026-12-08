@@ -401,7 +401,7 @@ grades; Sentinel holds emergency actions at the bottom.
    vault: min(allocation, child liquidity)), shown as compact tokens like Morpho
    (`24.85k USDC`, USD in the tooltip); **Supply APY** = allocation-weighted
    gross supply APY (child vault: `avgNetApy`, else `netApy`) — it excludes
-   rewards and fees, so it is labelled Supply APY, not the vault's net rate — `summarizeAdapter` in
+   fees, so it is labelled Supply APY, not the vault's net rate — `summarizeAdapter` in
    `lib/morpho/vault-adapter-summary.ts`. Pass `assetSymbol` / `assetDecimals`.
    The Idle row uses the risk overlay's on-chain idle (REST only as
    fallback); adapter token amounts come from the overlay's raw
@@ -460,12 +460,16 @@ grades; Sentinel holds emergency actions at the bottom.
 5. **Timelocks** — `VaultV2Timelocks.tsx`: pending actions (accept / revoke via
    `VaultV2Pending`) above the read-only delay list.
    **Pending source** (`GET /api/vaults/[id]/pending`,
-   `lib/morpho/vault-v2-pending.server.ts`): Morpho GraphQL drops
-   `pendingConfigs.data` and the decoded cap amount on 2026-12-02, and REST
-   `/pending-governance-actions` has no calldata. REST gives the submit tx
-   hashes; each receipt's `Submit` events **from this vault** give the exact
-   calldata (one tx can submit to several vaults); `executableAt(data)` on chain
-   keeps what is still pending (0 once accepted or revoked) and is the `validAt`.
+   `lib/morpho/vault-v2-pending.server.ts`): REST `/pending-governance-actions`
+   decodes each submitted call (`action_type` + `parameters`), and
+   `encodePendingAction` (`vault-v2-pending-decode.ts`, every V2 action type)
+   rebuilds the exact calldata with `encodeFunctionData` — tested byte for byte
+   against real Base `Submit` data (`fixtures-pending-governance.json`). A row
+   REST returns as `unknown` (it could not decode the call; common for
+   vault-setup batches) falls back to its submit tx receipt, whose `Submit`
+   events **from this vault** give the calldata (one tx can submit to several
+   vaults). `executableAt(data)` on chain keeps what is still pending (0 once
+   accepted or revoked; the indexer can keep listing those) and is the `validAt`.
    `decodePendingCall` (`vault-v2-pending-decode.ts`) decodes the calldata into
    `VaultV2PendingDecoded` (cap kind from the idData tag). `functionName` is the
    ABI name (`increaseAbsoluteCap`; GraphQL said `IncreaseAbsoluteCap`). Any
@@ -689,7 +693,7 @@ field REST lacks, with the RPC check and the route to watch for, is the §5 gap 
 - Instant APYs are computed (`marketRates`, Adaptive Curve IRM with the stored
   rate at target); vault net APY = Σ market supply APY × supply / total assets,
   net of fees. History APY = realized APY from share-price growth.
-- No `realizedBadDebt`, `warnings`, `listed` (vault), rewards, oracle creation date.
+- No `realizedBadDebt`, `warnings`, `listed` (vault), oracle creation date.
 - Public limit 750 req/min per IP (7-day block past 3,334 in 10 min). The markets
   browser list is cached 2 min for this reason; set `MORPHO_API_KEY` first.
 
@@ -1095,7 +1099,10 @@ come back `type: Unknown`, `data: null`. `decodeMorphoOracle`
 V2 feeds + `BASE_VAULT`/`QUOTE_VAULT`, else the meta oracle's `primaryOracle` /
 `backupOracle` (each decoded as V2), `currentOracle`, `getDeviation` vs
 `deviationThreshold`, challenge / healing state. REST has no feed hints, so
-there is no fallback when the RPC read fails. `getOraclePriceSnapshot` returns `kind`, `sources[]`
+there is no fallback for the decode when the RPC read fails. The oracle's own
+`price()` does have one: when that read fails, REST `/v0/oracles/{o}/state`
+(`tryGetRestOraclePrice`) supplies Morpho's indexed price, and the snapshot says
+so (`priceSource: 'morpho'`, `priceUpdatedAt`; the panel warns). `getOraclePriceSnapshot` returns `kind`, `sources[]`
 (role `single`|`primary`|`backup`, `active`) and `meta`; `feeds` = the active
 source's feeds. `activeChainlinkSource` matches `currentOracle()` exactly and
 returns null when that source failed to decode — never substitute the other

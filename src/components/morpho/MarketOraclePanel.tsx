@@ -402,6 +402,12 @@ export function MarketOraclePanel({
   if (kind === 'error') {
     alerts.push('Could not read the oracle contract (RPC error). Feeds will show after a refresh.');
   }
+  if (oraclePrice?.priceSource === 'morpho') {
+    const seen = oraclePrice.priceUpdatedAt
+      ? ` (last change seen ${new Date(oraclePrice.priceUpdatedAt * 1000).toUTCString()})`
+      : '';
+    alerts.push(`The on-chain price() read failed; the price shown is Morpho's indexed oracle price${seen}.`);
+  }
   if (kind === 'unknown' && oraclePrice) {
     alerts.push(
       'Oracle type not recognized — only the final price() is shown. Review the contract in the Oracle Decoder.'

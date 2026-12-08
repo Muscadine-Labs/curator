@@ -4,6 +4,13 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-08 — Pending calldata from REST parameters; oracle price fallback; rewards removed
+
+- Pending changes: calldata rebuilt from `/pending-governance-actions` `action_type` + `parameters` (`encodePendingAction` in `vault-v2-pending-decode.ts`), no receipt read for decoded rows; `unknown` rows still read the submit receipt. Byte-for-byte test against 12 real Base pending actions (`fixtures-pending-governance.json`). `executableAt` multicall kept.
+- Oracle panel: when the on-chain `price()` read fails, REST `/v0/oracles/{o}/state` supplies Morpho's indexed price (`tryGetRestOraclePrice`, `priceSource: 'morpho'`, the panel warns).
+- Market Rates chart stays on realized APY from `state/history`: REST market `apy/history` is a trailing average (lagged up to 1 pp).
+- Removed rewards fields (`rewards`, `netApyWithoutRewards`, `marketRewards`) and rewards doc rows: Muscadine vaults do not raise APY with rewards.
+
 ## 2026-12-08 — Review fixes carried over from CodeRabbit on app#159
 
 - `rest-client.ts`: a body that fails after 200 headers is a transport failure (retried, can serve the last good response), not a "no data" error.

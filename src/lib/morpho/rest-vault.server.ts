@@ -98,7 +98,7 @@ export type RestVaultSnapshot = {
   /** Fractions (0.1 = 10%); management fee per year. */
   performanceFee: number;
   managementFee: number;
-  /** Instant APY before / after fees (decimals), rewards excluded. */
+  /** Instant APY before / after fees (decimals). */
   grossApy: number | null;
   netApy: number | null;
 };
