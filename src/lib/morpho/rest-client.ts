@@ -151,7 +151,9 @@ async function requestOnce(
           ? { next: { revalidate, ...(options.tags ? { tags: options.tags } : {}) } }
           : { cache: 'no-store' as const }),
       });
-      if (response.ok) body = (await response.json().catch(() => null)) as Envelope<unknown> | null;
+      // A body that fails after 200 headers (connection cut, timeout) lands in the catch below:
+      // a transport failure, retried and eligible for the last good response.
+      if (response.ok) body = (await response.json()) as Envelope<unknown> | null;
     } catch (error) {
       releaseRequestSlot();
       lastError = new MorphoRestError(

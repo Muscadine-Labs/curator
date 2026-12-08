@@ -23,6 +23,11 @@ export type MarketDetails = {
   borrowApy: number | null;
   /** Borrow / supply (0–1). */
   utilization: number;
+  /**
+   * `instant` = computed from the market state; `average` = Morpho's realized 6h average (another
+   * IRM): fine for tables, but not an instant rate for a vault's headline APY.
+   */
+  apySource: 'instant' | 'average' | null;
 };
 
 function utilizationOf(state: RestMarketState): number {
@@ -83,7 +88,8 @@ export async function loadMarketDetails(
         // A failed collateral token read fails the market (never a guessed scale); null = no collateral token.
         market.collateral_token ? getRestToken(chainId, market.collateral_token) : null,
       ]);
-      const rates = marketRates(market, state) ?? (await shortestApyAverages(chainId, marketId));
+      const instant = marketRates(market, state);
+      const rates = instant ?? (await shortestApyAverages(chainId, marketId));
       return {
         marketId: marketId.toLowerCase(),
         market,
@@ -93,6 +99,7 @@ export async function loadMarketDetails(
         supplyApy: rates?.supplyApy ?? null,
         borrowApy: rates?.borrowApy ?? null,
         utilization: utilizationOf(state),
+        apySource: instant ? 'instant' : rates ? 'average' : null,
       };
   });
 }

@@ -130,7 +130,7 @@ function tokenRef(token: RestToken | null, address: string | null) {
 /**
  * Instant gross APY like Morpho's `netApy` before fees: each funded market's current supply
  * APY weighted by the vault's supply there, over total assets (idle earns nothing). `null`
- * when a funded market's APY is unknown.
+ * when a funded market's instant APY is unknown (only a 6h average).
  */
 function instantGrossApy(
   supplied: ReadonlyMap<string, bigint>,
@@ -141,8 +141,10 @@ function instantGrossApy(
   let weighted = 0;
   for (const [id, amount] of supplied) {
     if (amount <= BigInt(0)) continue;
-    const apy = markets.get(id)?.supplyApy;
-    if (apy === null || apy === undefined) return null;
+    const market = markets.get(id);
+    const apy = market?.supplyApy;
+    // A lookback average is not an instant rate: use the vault's own average instead.
+    if (apy === null || apy === undefined || market?.apySource !== 'instant') return null;
     weighted += Number(amount) * apy;
   }
   const apy = weighted / Number(totalAssets);
