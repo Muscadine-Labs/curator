@@ -74,7 +74,7 @@ export const DAYS_30_MS = 30 * DAY_MS;
 /** WAD max-rate annualization (per-second rate × year). */
 export const SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
 
-/** Morpho REST API (all Morpho reads; GraphQL shut down on 2027-01-29). */
+/** Morpho REST API (all Morpho reads; GraphQL shuts down on 2027-01-31). */
 export const MORPHO_REST_ORIGIN = 'https://api.morpho.org';
 export const MORPHO_APP_ORIGIN = 'https://app.morpho.org';
 /** Morpho Markets app (Midnight / fixed-term books). */

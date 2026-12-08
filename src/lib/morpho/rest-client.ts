@@ -9,7 +9,7 @@ const MORPHO_MAX_RETRIES = 3;
 
 /**
  * Morpho REST API (`https://api.morpho.org`), server code only. Replaces Morpho GraphQL, which
- * shuts down on 2027-01-29 (fields removed 2027-01-25). See `docs/morpho-rest-migration.md` for what each route reads and
+ * shuts down on 2027-01-31. See `docs/morpho-rest-migration.md` for what each route reads and
  * what GraphQL had that REST does not.
  *
  * Responses are `{ data, cursor? }`; lists page with an opaque `cursor` (`null` on the last

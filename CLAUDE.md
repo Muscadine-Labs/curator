@@ -1511,9 +1511,12 @@ Ranges in `package.json` match the installed versions. Do not take these majors:
 
 - **ESLint 9** — `eslint@^9.39.5` and `@eslint/js@^9.39.5`. Do **not** upgrade to
   ESLint 10 while using `eslint-config-next`; transitive plugins (`eslint-plugin-react`,
-  etc.) still break on removed ESLint 10 APIs.
-- **wagmi 3 / AppKit 2** — `wagmi@3.7.11` (exact: it pins `@wagmi/core` 3.6.9 / `@wagmi/connectors` 8.2.4 exactly), `@reown/appkit*@^2.0.0`,
-  `@wagmi/connectors@8.2.4` (direct). No wagmi overrides: AppKit only peers them, so the
+  etc.) still break on removed ESLint 10 APIs. npm marks ESLint 9 "no longer supported"
+  (seen 2026-12-08), but `eslint-config-next` 16.5.1 still bundles `eslint-plugin-react`
+  7.37.5 (peer stops at ESLint 9.7) and `eslint-plugin-jsx-a11y` / `import` (stop at 9), so
+  stay on 9 until those accept 10. Lint-only, nothing ships to users.
+- **wagmi 3 / AppKit 2** — `wagmi@3.7.12` (exact: it pins `@wagmi/core` 3.6.10 / `@wagmi/connectors` 8.2.5 exactly), `@reown/appkit*@^2.0.0`,
+  `@wagmi/connectors@8.2.5` (direct). No wagmi overrides: AppKit only peers them, so the
   root copies are used. AppKit 2 peers wagmi / `@wagmi/core` ≥3 and `@wagmi/connectors`
   ≥8, so bump them together. Connector SDKs are optional peers in connectors 8:
   `@base-org/account` (2.6.0) and `@coinbase/wallet-sdk` (4.4.0) are exact direct
@@ -1530,7 +1533,7 @@ Ranges in `package.json` match the installed versions. Do not take these majors:
   `lodash`, `hono`, `socket.io-parser`, `decode-uri-component`, `qr`) were removed.
 - **TypeScript 6** — installed `typescript-eslint` peers `typescript >=4.8.4 <6.1.0`;
   stay on `typescript@^6.0.3` (not 7).
-- **ox 0.14 / Vitest 5** — `ox@0.14.67` (exact: the version viem 2.58.8 depends on; bump both together — `viem` is pinned exact too, so `npm update` cannot pull a viem that needs a newer ox), `vitest@^5.1.2`, with `vite@^8.4.0` because Vitest 5 imports Vite directly. ox 1 stays off.
+- **ox 0.14 / Vitest 5** — `ox@0.14.67` (exact: the version viem 2.58.10 depends on; bump both together — `viem` is pinned exact too, so `npm update` cannot pull a viem that needs a newer ox), `vitest@^5.1.2`, with `vite@^8.4.0` because Vitest 5 imports Vite directly. ox 1 stays off.
 - **`sharp` override** — `>=0.35.6`, at or above Next’s optional `sharp@^0.35.4`
   (libvips CVEs, GHSA-f88m-g3jw-g9cj).
 - **`overrides` keep only entries that change the tree** (checked 2026-11-29 by resolving

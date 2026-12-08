@@ -4,6 +4,12 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-08 — Dependency patch bumps; GraphQL shutdown moved to 2027-01-31
+
+- Patch bumps: next / eslint-config-next 16.5.1, wagmi 3.7.12 (@wagmi/core 3.6.10, @wagmi/connectors 8.2.5), viem 2.58.10 (still ox 0.14.67), react-query 5.108.7, recharts 3.11.3, vite 8.4.2, protocol-kit 8.0.13, lucide-react 1.89, radix slot/tabs, tailwind-merge, fake-indexeddb. Lint, tsc, 407 tests and build pass.
+- Morpho now shuts GraphQL down on **2027-01-31** (GraphQL `removalAt` warnings and the API changelog); docs updated.
+- Re-checked every REST route curator reads against the live API and OpenAPI spec: all 200, none deprecated. ESLint 10 and TypeScript 7 stay blocked (eslint-config-next 16.5.1 peers).
+
 ## 2026-11-29 — Codex round 5: global REST limit; market index fails instead of shrinking
 
 - `rest-client.ts` caps Morpho REST requests in flight at 10 for the whole process (a slot is held only while a fetch is open), so concurrent vault snapshots, routes and per-call pools cannot add up past the request budget. Test in `rest-client.test.ts`.

@@ -43,8 +43,7 @@ npm run build   # next build
   Gate calldata / propose: muscadine-onchain CLI. In this app, `/curator/gates`
   + `GET /api/gates/[address]` read the live gate and queue `setIsWhitelisted` /
   `setIsWhitelister` through Allocator / Curator Safes.
-- **Morpho REST only — no GraphQL.** GraphQL shuts down Jan 29, 2027 (fields removed
-  2027-01-25); `graphql-request` is gone. Every Morpho read goes through
+- **Morpho REST only — no GraphQL.** GraphQL shuts down Jan 31, 2027; `graphql-request` is gone. Every Morpho read goes through
   `lib/morpho/rest-client.ts` (30s cache, retries, stale-on-rate-limit; optional
   server-only `MORPHO_API_KEY` → keyed host), typed reads in `rest-data.ts` /
   `rest-markets.ts`, and the shared per-vault snapshot `rest-vault.server.ts`.

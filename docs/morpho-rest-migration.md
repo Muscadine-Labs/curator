@@ -1,8 +1,8 @@
 # Morpho GraphQL → REST migration (curator) — done
 
-Morpho shuts down `https://api.morpho.org/graphql` on **January 29, 2027**; its
-deprecation warnings give **2027-01-25** as the field removal date, so that is the
-deadline. Curator no longer calls GraphQL: `graphql-request` and `graphql` are
+Morpho shuts down `https://api.morpho.org/graphql` on **January 31, 2027** (moved from
+Jan 29; GraphQL deprecation warnings say `removalAt: 2027-01-31`, checked 2026-12-08),
+so that is the deadline. Curator no longer calls GraphQL: `graphql-request` and `graphql` are
 removed, and every Morpho read goes through Morpho REST, the chain, or DefiLlama.
 
 Sources: https://docs.morpho.org/api/ and the OpenAPI spec
