@@ -94,7 +94,6 @@ export interface VaultDetail extends VaultWithData {
   apyBreakdown?: {
     apy: number | null;
     netApy: number | null;
-    netApyWithoutRewards: number | null;
     avgApy: number | null;
     avgNetApy: number | null;
     dailyApy: number | null;
@@ -105,12 +104,6 @@ export interface VaultDetail extends VaultWithData {
     monthlyNetApy: number | null;
     underlyingYieldApr: number | null;
   };
-  rewards?: Array<{
-    assetAddress: string;
-    supplyApr: number;
-    yearlySupplyTokens: number;
-    chainId?: number | null;
-  }>;
   allocation?: Array<{
     marketKey: string;
     loanAssetAddress?: string | null;
@@ -130,12 +123,6 @@ export interface VaultDetail extends VaultWithData {
     borrowApy?: number | null;
     utilization?: number | null;
     liquidityAssetsUsd?: number | null;
-    marketRewards?: Array<{
-      assetAddress: string;
-      chainId?: number | null;
-      supplyApr: number;
-      borrowApr?: number | null;
-    }>;
   }>;
   queues?: {
     supplyQueueIndex: number | null;

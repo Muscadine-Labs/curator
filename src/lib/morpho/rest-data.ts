@@ -116,7 +116,7 @@ export function getRestVaultAllocations(chainId: number, vault: string): Promise
   return morphoRestGet<RestAllocations>(`${vaultPath(chainId, vault)}/allocations`);
 }
 
-/** Net APY averaged over `lookback` (Morpho has no instant vault APY; rewards excluded). */
+/** Net APY averaged over `lookback` (Morpho has no instant vault APY). */
 export async function getRestVaultApy(
   chainId: number,
   vault: string,
@@ -183,6 +183,27 @@ export async function tryGetRestTokenPriceUsd(chainId: number, token: string): P
     // Only a token Morpho does not price is unknown; an outage throws (no made-up price).
     if (isMorphoRestNotFound(error)) return null;
     throw error;
+  }
+}
+
+/**
+ * Morpho's indexed oracle price (REST `/v0/oracles/{o}/state`: the 1e36-scaled `price()` as of
+ * `last_indexed_block`). Used only when the on-chain `price()` read fails. Null when Morpho has
+ * no state for the oracle (404) or the read fails: this is a fallback, so it never throws.
+ */
+export async function tryGetRestOraclePrice(
+  chainId: number,
+  oracle: string
+): Promise<{ priceRaw: bigint; lastUpdatedAt: number | null } | null> {
+  try {
+    const state = await morphoRestGet<{ price?: string | null; last_updated_at?: string | null }>(
+      `/v0/oracles/${morphoSelector(chainId, oracle)}/state`
+    );
+    if (!state?.price || !/^\d+$/.test(state.price)) return null;
+    const updated = Number(state.last_updated_at);
+    return { priceRaw: BigInt(state.price), lastUpdatedAt: Number.isFinite(updated) && updated > 0 ? updated : null };
+  } catch {
+    return null;
   }
 }
 
@@ -255,6 +276,8 @@ export function marketRates(
   state: RestMarketState
 ): MarketRates | null {
   if (market.irm_address?.toLowerCase() !== ADAPTIVE_CURVE_IRM) return null;
+  // `Number(null)` is 0: a missing rate at target would read as a 0% market, not unknown.
+  if (state.rate_at_target_per_second_wad == null || state.rate_at_target_per_second_wad === '') return null;
   const supply = Number(state.total_supply_assets);
   const borrow = Number(state.total_borrow_assets);
   const rateAtTarget = Number(state.rate_at_target_per_second_wad) / WAD;

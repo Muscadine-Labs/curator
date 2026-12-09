@@ -4,6 +4,25 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-08 — Pending calldata from REST parameters; oracle price fallback; rewards removed
+
+- Pending changes: calldata rebuilt from `/pending-governance-actions` `action_type` + `parameters` (`encodePendingAction` in `vault-v2-pending-decode.ts`), no receipt read for decoded rows; `unknown` rows still read the submit receipt. Byte-for-byte test against 12 real Base pending actions (`fixtures-pending-governance.json`). `executableAt` multicall kept.
+- Oracle panel: when the on-chain `price()` read fails, REST `/v0/oracles/{o}/state` supplies Morpho's indexed price (`tryGetRestOraclePrice`, `priceSource: 'morpho'`, the panel warns).
+- Market Rates chart stays on realized APY from `state/history`: REST market `apy/history` is a trailing average (lagged up to 1 pp).
+- Removed rewards fields (`rewards`, `netApyWithoutRewards`, `marketRewards`) and rewards doc rows: Muscadine vaults do not raise APY with rewards.
+
+## 2026-12-08 — Review fixes carried over from CodeRabbit on app#159
+
+- `rest-client.ts`: a body that fails after 200 headers is a transport failure (retried, can serve the last good response), not a "no data" error.
+- `marketRates`: a missing `rate_at_target_per_second_wad` returns `null` (unknown, falls back to the 6h average) instead of `Number(null)` = a 0% market.
+- `loadMarketDetails` tags `apySource` (`instant` | `average`); a vault's instant APY (`instantGrossApy`) uses only instant market rates and otherwise falls back to Morpho's vault 6h average.
+
+## 2026-12-08 — Dependency patch bumps; GraphQL shutdown moved to 2027-01-31
+
+- Patch bumps: next / eslint-config-next 16.5.1, wagmi 3.7.12 (@wagmi/core 3.6.10, @wagmi/connectors 8.2.5), viem 2.58.10 (still ox 0.14.67), react-query 5.108.7, recharts 3.11.3, vite 8.4.2, protocol-kit 8.0.13, lucide-react 1.89, radix slot/tabs, tailwind-merge, fake-indexeddb. Lint, tsc, 407 tests and build pass.
+- Morpho now shuts GraphQL down on **2027-01-31** (GraphQL `removalAt` warnings and the API changelog); docs updated.
+- Re-checked every REST route curator reads against the live API and OpenAPI spec: all 200, none deprecated. ESLint 10 and TypeScript 7 stay blocked (eslint-config-next 16.5.1 peers).
+
 ## 2026-11-29 — Codex round 5: global REST limit; market index fails instead of shrinking
 
 - `rest-client.ts` caps Morpho REST requests in flight at 10 for the whole process (a slot is held only while a fetch is open), so concurrent vault snapshots, routes and per-call pools cannot add up past the request budget. Test in `rest-client.test.ts`.

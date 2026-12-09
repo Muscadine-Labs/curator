@@ -9,7 +9,7 @@ const MORPHO_MAX_RETRIES = 3;
 
 /**
  * Morpho REST API (`https://api.morpho.org`), server code only. Replaces Morpho GraphQL, which
- * shuts down on 2027-01-29 (fields removed 2027-01-25). See `docs/morpho-rest-migration.md` for what each route reads and
+ * shuts down on 2027-01-31. See `docs/morpho-rest-migration.md` for what each route reads and
  * what GraphQL had that REST does not.
  *
  * Responses are `{ data, cursor? }`; lists page with an opaque `cursor` (`null` on the last
@@ -151,7 +151,9 @@ async function requestOnce(
           ? { next: { revalidate, ...(options.tags ? { tags: options.tags } : {}) } }
           : { cache: 'no-store' as const }),
       });
-      if (response.ok) body = (await response.json().catch(() => null)) as Envelope<unknown> | null;
+      // A body that fails after 200 headers (connection cut, timeout) lands in the catch below:
+      // a transport failure, retried and eligible for the last good response.
+      if (response.ok) body = (await response.json()) as Envelope<unknown> | null;
     } catch (error) {
       releaseRequestSlot();
       lastError = new MorphoRestError(

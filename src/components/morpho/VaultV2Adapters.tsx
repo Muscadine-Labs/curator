@@ -130,7 +130,7 @@ export function VaultV2Adapters({
               <th className={`${th} text-right`}>Liquidity</th>
               <th
                 className={`${th} text-right`}
-                title="Allocation-weighted gross supply APY of the adapter's markets (child vault: net APY). Excludes rewards and vault fees, so it can differ from the vault APY above."
+                title="Allocation-weighted gross supply APY of the adapter's markets (child vault: net APY). Excludes vault fees, so it can differ from the vault APY above."
               >
                 Supply APY
               </th>

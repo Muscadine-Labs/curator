@@ -41,12 +41,7 @@ type V2VaultGraphQL = {
   maxApy?: number | null;
   apy?: number | null;
   netApy?: number | null;
-  netApyExcludingRewards?: number | null;
   avgNetApy?: number | null;
-  rewards?: Array<{
-    asset?: { address?: string; chain?: { id?: number } | null } | null;
-    supplyApr?: number | null;
-  }>;
   positions?: {
     items?: Array<{ user?: { address?: string | null } | null } | null> | null;
   } | null;
@@ -58,7 +53,7 @@ function detailFromSnapshot(snap: RestVaultSnapshot): V2VaultGraphQL {
     address: snap.address,
     name: snap.vault.name,
     symbol: snap.vault.symbol,
-    // Not in Morpho REST: `listed`, `warnings`, `metadata`, rewards (none on our vaults).
+    // Not in Morpho REST: `listed`, `warnings`, `metadata`.
     listed: null,
     warnings: [],
     metadata: null,
@@ -77,9 +72,7 @@ function detailFromSnapshot(snap: RestVaultSnapshot): V2VaultGraphQL {
     maxApy: null,
     apy: snap.grossApy,
     netApy: snap.netApy,
-    netApyExcludingRewards: snap.netApy,
     avgNetApy: snap.netApy,
-    rewards: [],
   };
 }
 
@@ -169,8 +162,6 @@ function mapV2VaultDetail(
           : mv.avgNetApy != null
             ? mv.avgNetApy * 100
             : null,
-      netApyWithoutRewards:
-        mv.netApyExcludingRewards != null ? mv.netApyExcludingRewards * 100 : null,
       avgApy: mv.avgNetApy != null ? mv.avgNetApy * 100 : null,
       avgNetApy: mv.avgNetApy != null ? mv.avgNetApy * 100 : null,
       dailyApy: null,
@@ -181,12 +172,6 @@ function mapV2VaultDetail(
       monthlyNetApy: null,
       underlyingYieldApr: null,
     },
-    rewards: (mv.rewards ?? []).map((r) => ({
-      assetAddress: r.asset?.address ?? '',
-      chainId: r.asset?.chain?.id ?? null,
-      supplyApr: r.supplyApr != null ? r.supplyApr * 100 : null,
-      yearlySupplyTokens: null,
-    })),
     allocation: [],
     queues: { supplyQueueIndex: null, withdrawQueueIndex: null },
     warnings,
