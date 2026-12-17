@@ -48,6 +48,11 @@ const REFRESH_MAX_PAGES = 5;
 const FRESH_MS = 30_000;
 /** A failed scan is retried after this long, not on every request. */
 const FAILURE_HOLD_MS = 5_000;
+/**
+ * A feed past the scan cap stays past it: retrying is another 60-page scan (on a cold
+ * serverless instance, every request), so it is held for hours, not seconds.
+ */
+const CAPPED_HOLD_MS = 6 * 60 * 60 * 1000;
 const MAX_MARKETS = 256;
 
 function liquidationsPath(chainId: number, marketId: string) {
@@ -97,7 +102,8 @@ type BadDebtSnapshot = {
 };
 
 const snapshots = new Map<string, BadDebtSnapshot>();
-const failures = new Map<string, number>();
+/** Key → time before which a failed or capped scan is not retried. */
+const retryAfter = new Map<string, number>();
 const inFlight = new Map<string, Promise<BadDebtSnapshot | null>>();
 
 /** Pure: fold one page into a running sum. Returns `stop` once a known event is met. */
@@ -180,8 +186,8 @@ export async function loadRealizedBadDebt(chainId: number, marketId: string): Pr
   const key = `${chainId}:${marketId.toLowerCase()}`;
   const prev = snapshots.get(key);
   if (prev && Date.now() - prev.checkedAt < FRESH_MS) return prev.total;
-  const failedAt = failures.get(key);
-  if (failedAt !== undefined && Date.now() - failedAt < FAILURE_HOLD_MS) return prev?.total ?? null;
+  const holdUntil = retryAfter.get(key);
+  if (holdUntil !== undefined && Date.now() < holdUntil) return prev?.total ?? null;
 
   let pending = inFlight.get(key);
   if (!pending) {
@@ -189,15 +195,16 @@ export async function loadRealizedBadDebt(chainId: number, marketId: string): Pr
       .then((snap) => {
         if (snap) {
           remember(key, snap);
-          failures.delete(key);
+          retryAfter.delete(key);
         } else {
+          // Past the scan cap (the only null result).
           snapshots.delete(key);
-          failures.set(key, Date.now());
+          retryAfter.set(key, Date.now() + CAPPED_HOLD_MS);
         }
         return snap;
       })
       .catch((error: unknown) => {
-        failures.set(key, Date.now());
+        retryAfter.set(key, Date.now() + FAILURE_HOLD_MS);
         logger.warn('Morpho REST liquidations read failed', {
           marketId,
           error: error instanceof Error ? error.message : String(error),
@@ -252,6 +259,6 @@ export async function loadRealizedBadDebtAmount(
 /** Test hook. */
 export function clearRealizedBadDebtCache() {
   snapshots.clear();
-  failures.clear();
+  retryAfter.clear();
   inFlight.clear();
 }

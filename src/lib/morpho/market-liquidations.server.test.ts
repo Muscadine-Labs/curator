@@ -83,6 +83,17 @@ describe('loadRealizedBadDebt', () => {
     expect(await loadRealizedBadDebt(8453, MARKET)).toBeNull();
   });
 
+  it('holds a capped feed for hours instead of rescanning it every few seconds', async () => {
+    pages.feed = Array.from({ length: 61_000 }, (_, i) => liq(61_000 - i, '1'));
+    expect(await loadRealizedBadDebt(8453, MARKET)).toBeNull();
+    expect(pages.calls).toHaveLength(60);
+    vi.setSystemTime(Date.now() + 60_000);
+    expect(await loadRealizedBadDebt(8453, MARKET)).toBeNull();
+    expect(pages.calls).toHaveLength(60);
+    vi.setSystemTime(Date.now() + 6 * 60 * 60 * 1000);
+    await loadRealizedBadDebt(8453, MARKET);
+    expect(pages.calls).toHaveLength(120);
+  });
   it('values zero bad debt at $0 and the rest at the loan price', async () => {
     pages.feed = [liq(1)];
     expect(await loadRealizedBadDebtAmount(8453, { marketId: MARKET, loanAsset: { address: '0x1', decimals: 6 } }, 1000)).toEqual({

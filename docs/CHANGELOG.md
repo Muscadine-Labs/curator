@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-17 — Review fixes on the REST restore
+
+- Collateral at risk is `unavailable` (not a $0 curve, and not cached) when the oracle or collateral price read fails (`market-activity.server.ts`).
+- A liquidation feed past the 60-page scan cap is held 6h before the next full scan, not 5s (`market-liquidations.server.ts`, test added).
+
 ## 2026-12-17 — Dependency bumps; new Morpho REST routes restore holders, market activity and bad debt
 
 - Deps: next / eslint-config-next 16.5.3, viem 2.58.14 with ox 0.16.7, react-query 5.108.8, lucide-react 1.94, radix tabs 1.2.5, tw-animate-css 1.5, types, vite 8.4.4; `semver@^7` override → 7.8.6 (GHSA-rfgr-cjwv-66j6); `npm audit` clean. ESLint 10 / TypeScript 7 still blocked by plugin peers.

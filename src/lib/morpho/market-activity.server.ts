@@ -179,7 +179,7 @@ async function loadBorrowers(
   chainId: number,
   marketId: string,
   ctx: { lltv: number; oracle: string | null; loanDecimals: number; collateralDecimals: number | null; loanPrice: number | null; collateralPrice: number | null }
-): Promise<{ rows: MarketBorrowerRow[]; complete: boolean }> {
+): Promise<{ rows: MarketBorrowerRow[]; complete: boolean; priced: boolean }> {
   const [page, oracle] = await Promise.all([
     morphoRestPage<BorrowPositionRow>(`/v0/blue/markets/${morphoSelector(chainId, marketId)}/borrow-positions`, {
       limit: BORROWER_ROWS,
@@ -205,7 +205,7 @@ async function loadBorrowers(
       };
     })
     .sort((a, b) => (b.borrowAssetsUsd ?? 0) - (a.borrowAssetsUsd ?? 0));
-  return { rows, complete: page.cursor === null };
+  return { rows, complete: page.cursor === null, priced: oracle !== null };
 }
 
 type SupplyPositionRow = { supplier_address?: string | null; supply_assets?: string | null; supply_shares?: string | null };
@@ -338,6 +338,9 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
         collateralPrice,
       }).catch(warn('borrow positions'));
       const borrowers = borrowerRead?.rows ?? null;
+      // The curve needs every position's liquidation price and collateral USD. Without the
+      // oracle price or the collateral price it would read $0 at risk, so it is unknown.
+      const curveKnown = borrowerRead !== null && borrowerRead.priced && collateralPrice !== null;
       const toLoanUsd = (raw: bigint) => (loanPrice === null ? null : rawToNumber(raw, loanToken.decimals) * loanPrice);
       const supplierRows = supplyPage ? mergeSuppliers(supplyPage.rows, suppliers.rows, toLoanUsd) : suppliers.rows;
 
@@ -349,7 +352,7 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
         supplierCount: supplyPage?.complete ? supplierRows.length : null,
         liquidations: liquidations?.rows ?? [],
         warning: suppliers.failed ? 'Some Muscadine vault reads failed; vaults may be missing from Suppliers.' : null,
-        collateralAtRisk: borrowers ? collateralAtRiskCurve(borrowers) : [],
+        collateralAtRisk: curveKnown ? collateralAtRiskCurve(borrowers!) : [],
         collateralAtRiskSource: 'topBorrowers',
         collateralAtRiskBorrowUsd: (borrowers ?? []).reduce((s, b) => s + (b.borrowAssetsUsd ?? 0), 0),
         marketBorrowUsd: loanPrice === null ? null : rawToNumber(borrowAssets, loanToken.decimals) * loanPrice,
@@ -367,7 +370,7 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
         fee,
         unavailable: {
           borrowers: borrowers === null,
-          collateralAtRisk: borrowers === null,
+          collateralAtRisk: !curveKnown,
           liquidations: liquidations === null,
           suppliersMuscadineOnly: supplyPage === null,
         },

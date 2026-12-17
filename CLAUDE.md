@@ -700,7 +700,7 @@ field REST lacks, with the RPC check and the route to watch for, is the §5 gap 
   net of fees. History APY = realized APY from share-price growth.
 - Realized bad debt = Σ `bad_debt_assets` over `/v0/blue/markets/{m}/transactions?type=liquidate`
   (`lib/morpho/market-liquidations.server.ts`: one full scan per market, then only newer
-  events; null past 60 pages). Vault `listed` = membership in `/v0/vaults-v2` (listed
+  events; null past 60 pages, and a capped feed is not rescanned for 6h). Vault `listed` = membership in `/v0/vaults-v2` (listed
   vaults only; `snapshot.listed`). No `warnings`, oracle creation date.
 - Public limit 750 req/min per IP (7-day block past 3,334 in 10 min). The markets
   browser list is cached 2 min for this reason; set `MORPHO_API_KEY` first.
@@ -1099,7 +1099,7 @@ its vault, a Muscadine vault outside the page is added). **Borrowers** = the top
 from public `/borrow-positions`; health = LLTV / LTV with LTV =
 `borrowed × 1e36 / (collateral × price)` at Morpho's indexed oracle price
 (`/v0/oracles/{o}/state`, `positionLtv`). **Collateral at risk** is built from those
-borrowers. **Liquidations** = the newest 100 from `/transactions?type=liquidate`.
+borrowers; without the oracle or collateral price it is unavailable, never $0. **Liquidations** = the newest 100 from `/transactions?type=liquidate`.
 `/positions/health` (private host) is no longer read. A section whose read failed sets
 its `MarketActivity.unavailable` flag and the response is not cached.
 Tables paginate 10/page
