@@ -119,8 +119,8 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
-/** Morpho's API has no data for this section yet (no paid RPC or indexer is used). */
-const NOT_IN_MORPHO_API = 'Not available from Morpho’s API yet.';
+/** A section whose Morpho REST read failed (the response is not cached, so a refresh retries). */
+const NOT_IN_MORPHO_API = 'Morpho’s API did not answer. Try again shortly.';
 
 function dateLabel(unix: number): string {
   return new Date(unix * 1000).toISOString().slice(5, 10);
@@ -362,7 +362,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 export function CollateralAtRiskPanel({ activity }: { activity: MarketActivity }) {
   if (activity.unavailable?.collateralAtRisk) {
     return (
-      <CuratorPanel title="Collateral at risk" description="Needs every borrower's position.">
+      <CuratorPanel title="Collateral at risk" description="Built from the largest borrow positions.">
         <div className="p-4">
           <Empty>{NOT_IN_MORPHO_API}</Empty>
         </div>
@@ -562,7 +562,7 @@ export function MarketSuppliersTable({
         activity.warning ? (
           <span className="text-amber-700 dark:text-amber-300">{activity.warning}</span>
         ) : activity.unavailable?.suppliersMuscadineOnly ? (
-          'Muscadine vaults supplying this market. Morpho’s API has no full supplier list yet.'
+          'Muscadine vaults supplying this market. Morpho’s supplier list did not load; try again shortly.'
         ) : (
           'Largest supply positions. Vaults allocated to this market are named here, including ones outside this page.'
         )

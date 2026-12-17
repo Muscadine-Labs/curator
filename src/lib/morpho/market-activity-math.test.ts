@@ -7,7 +7,7 @@ import {
   rawAmountString,
   shareOf,
 } from '@/lib/morpho/market-activity-math';
-import { irmCurveFromRateAtTarget } from '@/lib/morpho/market-activity.server';
+import { irmCurveFromRateAtTarget, mergeSuppliers, positionLtv } from '@/lib/morpho/market-activity.server';
 
 describe('rawAmountString', () => {
   it('keeps integer strings and safe numbers', () => {
@@ -83,5 +83,38 @@ describe('irmCurveFromRateAtTarget', () => {
     expect(curve[90]!.supplyApy).toBeCloseTo(Math.pow(1.04, 0.9) - 1, 6);
     expect(curve[100]!.borrowApy).toBeGreaterThan(curve[90]!.borrowApy);
     expect(curve[0]!.supplyApy).toBe(0);
+  });
+});
+
+describe('positionLtv', () => {
+  it('is borrowed × 1e36 / (collateral × oracle price)', () => {
+    // 1 cbBTC (8 dp) at 100,000 USDC (6 dp): price = 1e5 × 1e36 × 1e6 / 1e8.
+    const price = BigInt(100_000) * BigInt(10) ** BigInt(34);
+    expect(positionLtv(BigInt(50_000_000_000), BigInt(100_000_000), price)).toBeCloseTo(0.5, 12);
+  });
+  it('is null with no collateral value', () => {
+    expect(positionLtv(BigInt(1), BigInt(0), BigInt(1))).toBeNull();
+  });
+});
+
+describe('mergeSuppliers', () => {
+  const usd = (raw: bigint) => Number(raw);
+  it('names Muscadine adapters, adds Muscadine vaults outside the page, sorts largest first', () => {
+    const rows = mergeSuppliers(
+      [
+        { address: '0xBig', supplyAssets: BigInt(1000) },
+        { address: '0xadapterA', supplyAssets: BigInt(500) },
+      ],
+      [
+        { address: '0xAdapterA', supplyAssets: '500', supplyAssetsUsd: 500, vaultAddress: '0xvA', vaultName: 'Vault A' },
+        { address: '0xAdapterB', supplyAssets: '700', supplyAssetsUsd: 700, vaultAddress: '0xvB', vaultName: 'Vault B' },
+      ],
+      usd
+    );
+    expect(rows.map((r) => [r.address, r.vaultName])).toEqual([
+      ['0xBig', null],
+      ['0xAdapterB', 'Vault B'],
+      ['0xadapterA', 'Vault A'],
+    ]);
   });
 });

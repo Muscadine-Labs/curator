@@ -49,13 +49,14 @@ npm run build   # next build
   `rest-markets.ts`, and the shared per-vault snapshot `rest-vault.server.ts`.
   Historical USD comes from DefiLlama daily prices (`lib/defillama/historical-prices.ts`).
   Instant APYs are computed from market state (`marketRates`); history APY is realized
-  from share-price growth. No paid RPC or indexer: holders, vault / protocol
-  transaction tables, the users KPI, allocate / deallocate transaction rows, market
-  liquidations, the full supplier list and bad debt are **dropped until Morpho REST adds
-  them**. The Allocation tab's **Allocation history** chart reads REST `caps/history`
-  (per-market live position over time, one call). Borrowers / collateral at risk read
-  REST `/positions/health`, which is on Morpho's **private** host only: they show once
-  `MORPHO_API_KEY` is set. Restore steps,
+  from share-price growth. No paid RPC or indexer: vault / protocol transaction tables
+  and allocate / deallocate transaction rows are **dropped until Morpho REST adds them**.
+  Holders and the Users KPI read REST `/v0/vaults-v2/{v}/positions`; market suppliers,
+  borrowers (health at Morpho's indexed oracle price), collateral at risk, liquidations
+  and realized bad debt read public `/supply-positions`, `/borrow-positions` and
+  `/transactions?type=liquidate` (restored 2026-12-17). The Allocation tab's
+  **Allocation history** chart reads REST `caps/history` (per-market live position over
+  time, one call). Restore steps,
   trade-offs and the gap register (§5: each missing field, whether a cheap RPC read could
   fill it, what route to watch for): `docs/morpho-rest-migration.md`. Never add a GraphQL query.
 - **No static fallbacks:** no guessed decimals, no assumed prices. A failed Morpho read fails (or the field is unknown); only a token Morpho genuinely does not price (404) has no USD value.

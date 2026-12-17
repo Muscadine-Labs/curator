@@ -17,6 +17,7 @@ import { enrichMarketCapParams } from '@/lib/morpho/fetch-markets-by-id';
 import { overlayV2OnChainAllocations } from '@/lib/morpho/overlay-v2-onchain-caps';
 import { mergeApiOnChainVaultHeaders } from '@/lib/api/response-cache';
 import { logger } from '@/lib/utils/logger';
+import { loadRealizedBadDebtAmount, type RealizedBadDebt } from '@/lib/morpho/market-liquidations.server';
 import { marketKeyFromGraphQL } from '@/lib/morpho/morpho-app-links';
 import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
 import {
@@ -244,10 +245,32 @@ function marketCapsForAdapter(adapterAddress: string, caps: CapInfo[]): CapInfo[
   );
 }
 
+/** Per-market realized bad debt (lowercase market id → amount; absent = unknown). */
+type BadDebtByMarket = ReadonlyMap<string, RealizedBadDebt>;
+
+/** A cold liquidation scan of a busy market keeps going after this; a later refresh gets it. */
+const BAD_DEBT_BUDGET_MS = 6_000;
+
+async function loadBadDebtByMarket(
+  chainId: number,
+  markets: ReadonlyArray<{ marketId: string; loanAsset: { address: string; decimals: number } }>
+): Promise<BadDebtByMarket> {
+  const unique = new Map(markets.map((m) => [m.marketId.toLowerCase(), m]));
+  const out = new Map<string, RealizedBadDebt>();
+  await Promise.all(
+    [...unique].map(async ([id, m]) => {
+      const amount = await loadRealizedBadDebtAmount(chainId, m, BAD_DEBT_BUDGET_MS).catch(() => null);
+      if (amount) out.set(id, amount);
+    })
+  );
+  return out;
+}
+
 async function buildBlueAdapterMarketRisks(
   adapter: GraphAdapter,
   positions: NonNullable<GraphAdapter['positions']>['items'],
-  caps: CapInfo[]
+  caps: CapInfo[],
+  badDebt: BadDebtByMarket
 ): Promise<V2MarketRiskData[]> {
   const adapterAddress = adapter.address;
   const adapterCaps = marketCapsForAdapter(adapterAddress, caps);
@@ -298,6 +321,8 @@ async function buildBlueAdapterMarketRisks(
     }
 
     if (!market) continue;
+    const debt = badDebt.get(key);
+    if (debt) market = { ...market, realizedBadDebt: { usd: debt.usd } };
 
     const capFields = cap
       ? { absoluteCap: cap.absoluteCap, relativeCap: cap.relativeCap }
@@ -315,7 +340,8 @@ async function buildBlueAdapterMarketRisks(
 async function computeAdapterRisk(
   adapter: GraphAdapter,
   chainId: number,
-  caps: CapInfo[]
+  caps: CapInfo[],
+  badDebt: BadDebtByMarket
 ): Promise<V2AdapterRiskData | null> {
   if (adapter.__typename === 'MetaMorphoAdapter') {
     return null;
@@ -352,7 +378,7 @@ async function computeAdapterRisk(
 
   if (adapter.__typename === 'MorphoMarketV1Adapter') {
     const positions = adapter.positions?.items?.filter(Boolean) ?? [];
-    const marketRisks = await buildBlueAdapterMarketRisks(adapter, positions, caps);
+    const marketRisks = await buildBlueAdapterMarketRisks(adapter, positions, caps, badDebt);
     const { weightedScore, grade } = computeWeightedRisk(marketRisks);
 
     return {
@@ -493,9 +519,23 @@ export async function GET(
 
     const adapters = data.vault.adapters?.items?.filter((a): a is GraphAdapter => Boolean(a)) ?? [];
 
+    // Realized bad debt from Morpho REST liquidations (every market the risk tab scores).
+    const badDebt = await loadBadDebtByMarket(cfg.chainId ?? BASE_CHAIN_ID, [
+      ...[...snap.markets.values()].map((m) => ({
+        marketId: m.marketId,
+        loanAsset: { address: m.market.loan_token, decimals: m.loanToken.decimals },
+      })),
+      ...caps.flatMap((c) =>
+        // Unknown loan decimals would misprice the debt: those markets stay unknown.
+        c.marketKey && c.marketParams?.loanAsset?.address && c.marketParams.loanAsset.decimals != null
+          ? [{ marketId: c.marketKey, loanAsset: { address: c.marketParams.loanAsset.address, decimals: c.marketParams.loanAsset.decimals } }]
+          : []
+      ),
+    ]);
+
     const adapterRisks = (
       await Promise.all(
-        adapters.map((adapter) => computeAdapterRisk(adapter, cfg.chainId, caps))
+        adapters.map((adapter) => computeAdapterRisk(adapter, cfg.chainId, caps, badDebt))
       )
     ).filter((a): a is V2AdapterRiskData => a !== null);
 

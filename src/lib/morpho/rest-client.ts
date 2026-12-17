@@ -239,6 +239,20 @@ export async function morphoRestGet<T>(
 }
 
 /**
+ * One page of a list endpoint, with the cursor for the next page (`null` on the last). For
+ * callers that want only the newest rows (top suppliers, recent liquidations) or page with
+ * their own stop rule; `morphoRestList` reads every page.
+ */
+export async function morphoRestPage<T>(
+  path: string,
+  params: Record<string, string | number | boolean | undefined | null> = {},
+  options?: MorphoRestOptions
+): Promise<{ data: T[]; cursor: string | null }> {
+  const body = await request(path, params, options);
+  return { data: (body.data as T[] | null) ?? [], cursor: body.cursor ?? null };
+}
+
+/**
  * Every page of a list endpoint. Throws rather than return a cut list: a partial list
  * (positions, activity, pending changes) must not look complete.
  */

@@ -12,6 +12,7 @@ import { MorphoRestError, morphoRestGet, morphoSelector } from '@/lib/morpho/res
 import { getRestTokenPriceUsd, getRestVault, getRestVaultState, rawToNumber, toBigInt } from '@/lib/morpho/rest-data';
 import { fetchDailyPricesUsd, priceOnDay } from '@/lib/defillama/historical-prices';
 import { getAddress } from 'viem';
+import { loadProtocolUsers } from '@/lib/morpho/protocol-users.server';
 import { logger } from '@/lib/utils/logger';
 import { mergeApiCacheHeaders, API_CACHE_MAX_AGE_MS } from '@/lib/api/response-cache';
 import { withServerResponseCache } from '@/lib/api/server-response-cache';
@@ -158,7 +159,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const stats = await withServerResponseCache('protocol-stats-v5', API_CACHE_MAX_AGE_MS, async () => {
+    const stats = await withServerResponseCache('protocol-stats-v6', API_CACHE_MAX_AGE_MS, async () => {
     const businessVaults = getVaultAddressesForProtocolStats();
     const activeVaultsForStats = getActiveVaultAddressesForStats();
     const addresses = businessVaults.map((v) => getAddress(v.address));
@@ -174,7 +175,17 @@ export async function GET(request: Request) {
         return v != null && v !== 'failed';
       });
 
-    const tvlByVaultResults = keepSeries(await Promise.all(addresses.map(fetchVaultV2TvlSeries)), addresses);
+    // Unique depositors across active vaults (Morpho REST holders; shared 30s with /api/protocol-users).
+    const [tvlSeries, protocolUsers] = await Promise.all([
+      Promise.all(addresses.map(fetchVaultV2TvlSeries)),
+      loadProtocolUsers().catch((error: unknown) => {
+        logger.warn('Protocol users read failed', { error: error instanceof Error ? error.message : String(error) });
+        return null;
+      }),
+    ]);
+    const tvlByVaultResults = keepSeries(tvlSeries, addresses);
+    if (!protocolUsers) failedSources.push('users');
+    else if (protocolUsers.warning) failedSources.push('users (some vaults)');
 
     // A vault with one point shows one point; no made-up earlier history.
     const tvlByVault = tvlByVaultResults;
@@ -269,12 +280,14 @@ export async function GET(request: Request) {
       /** Set when some Morpho reads failed: totals are understated. */
       warning:
         failedSources.length > 0
-          ? `Some Morpho data failed to load (${failedSources.join(', ')}); TVL may be understated.`
+          ? `Some Morpho data failed to load (${failedSources.join(', ')}); TVL and user counts may be understated.`
           : null,
       totalDeposited,
       totalFeesGenerated,
       activeVaults,
       totalInterestGenerated,
+      /** Null when the holder lists failed to load. */
+      users: protocolUsers ? protocolUsers.totalUsers : null,
       tvlTrend,
       tvlByVault: tvlByVault.map((v) => ({
         name: v.name,

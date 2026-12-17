@@ -53,8 +53,8 @@ function detailFromSnapshot(snap: RestVaultSnapshot): V2VaultGraphQL {
     address: snap.address,
     name: snap.vault.name,
     symbol: snap.vault.symbol,
-    // Not in Morpho REST: `listed`, `warnings`, `metadata`.
-    listed: null,
+    // `listed` = membership in REST `/v0/vaults-v2`. Not in Morpho REST: `warnings`, `metadata`.
+    listed: snap.listed,
     warnings: [],
     metadata: null,
     asset: { address: snap.vault.asset.address, symbol: snap.vault.asset.symbol ?? undefined, decimals: snap.vault.asset.decimals },

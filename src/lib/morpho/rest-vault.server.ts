@@ -3,6 +3,7 @@ import { vaultV2Abi } from '@/lib/onchain/abis';
 import { withServerResponseCache } from '@/lib/api/server-response-cache';
 import { API_CACHE_MAX_AGE_MS } from '@/lib/api/response-cache';
 import { logger } from '@/lib/utils/logger';
+import { morphoRestList } from '@/lib/morpho/rest-client';
 import {
   adapterTypeName,
   allRestCaps,
@@ -71,6 +72,8 @@ export type SnapshotLiquidityData =
 export type RestVaultSnapshot = {
   address: string;
   chainId: number;
+  /** Listed by Morpho (in REST `/v0/vaults-v2`, which lists listed vaults only); null when that read failed. */
+  listed: boolean | null;
   vault: RestVault;
   state: RestVaultState;
   allocations: RestAllocations;
@@ -151,8 +154,18 @@ function instantGrossApy(
   return Number.isFinite(apy) ? apy : null;
 }
 
+/**
+ * Lowercase addresses of the Vault V2s Morpho lists on a chain. REST has no `listed` field on a
+ * vault, but `/v0/vaults-v2` returns listed vaults only (37 on Base on 2026-12-17), so membership
+ * is the flag. One list read, cached by the REST client.
+ */
+export async function loadListedVaultV2Addresses(chainId: number): Promise<Set<string>> {
+  const rows = await morphoRestList<{ vault_address?: string | null }>('/v0/vaults-v2', { chain_ids: chainId, limit: 1000 });
+  return new Set(rows.flatMap((r) => (r.vault_address ? [r.vault_address.toLowerCase()] : [])));
+}
+
 async function loadSnapshot(chainId: number, address: string): Promise<RestVaultSnapshot> {
-  const [vault, state, allocations, sentinels, allocators, withdrawal] = await Promise.all([
+  const [vault, state, allocations, sentinels, allocators, withdrawal, listedSet] = await Promise.all([
     getRestVault(chainId, address),
     getRestVaultState(chainId, address),
     getRestVaultAllocations(chainId, address),
@@ -165,6 +178,7 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
       });
       return null;
     }),
+    loadListedVaultV2Addresses(chainId).catch(() => null),
   ]);
   const decimals = vault.asset.decimals;
   const priceUsd = await tryGetRestTokenPriceUsd(chainId, vault.asset.address);
@@ -325,6 +339,7 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
   return {
     address,
     chainId,
+    listed: listedSet ? listedSet.has(address.toLowerCase()) : null,
     vault,
     state,
     allocations,

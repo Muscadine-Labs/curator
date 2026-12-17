@@ -6,12 +6,14 @@ import {
 } from '@/lib/data/query-config';
 
 export interface ProtocolStats {
-  /** Some Morpho reads failed; TVL may be understated (result not cached). */
+  /** Some Morpho reads failed; TVL / users may be understated (result not cached). */
   warning?: string | null;
   totalDeposited: number;
   totalFeesGenerated: number;
   activeVaults: number;
   totalInterestGenerated: number;
+  /** Unique depositors across active vaults; null when the holder lists failed. */
+  users: number | null;
   tvlTrend: Array<{ date: string; value: number }>;
   tvlByVault?: Array<{
     name: string;

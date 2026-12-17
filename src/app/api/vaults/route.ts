@@ -62,8 +62,8 @@ function listRowFromSnapshot(snap: RestVaultSnapshot): VaultListGql {
     address: snap.address,
     name: snap.vault.name ?? undefined,
     symbol: snap.vault.symbol ?? undefined,
-    // Not in Morpho REST. Every configured vault is unlisted on Morpho anyway (status paused).
-    listed: undefined,
+    // Membership in REST `/v0/vaults-v2` (listed vaults only); unknown when that read failed.
+    listed: snap.listed ?? undefined,
     asset: { address: snap.vault.asset.address, symbol: snap.vault.asset.symbol ?? undefined, decimals: snap.vault.asset.decimals },
     performanceFee: snap.performanceFee,
     totalAssets: snap.totalAssets,

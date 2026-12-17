@@ -2,7 +2,8 @@ import { withServerResponseCache } from '@/lib/api/server-response-cache';
 import { API_CACHE_MAX_AGE_MS } from '@/lib/api/response-cache';
 import { getVaultAddressesForProtocolStats } from '@/lib/config/vaults';
 import { logger } from '@/lib/utils/logger';
-import { MorphoRestError, morphoRestGet, morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
+import { MorphoRestError, morphoRestGet, morphoRestPage, morphoSelector } from '@/lib/morpho/rest-client';
+import { loadRecentLiquidations } from '@/lib/morpho/market-liquidations.server';
 import {
   getRestMarket,
   getRestMarketState,
@@ -11,6 +12,7 @@ import {
   rawToNumber,
   SECONDS_PER_YEAR,
   toBigInt,
+  tryGetRestOraclePrice,
   tryGetRestTokenPriceUsd,
   wadToFraction,
 } from '@/lib/morpho/rest-data';
@@ -18,21 +20,24 @@ import { loadRestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
 import { collateralAtRiskCurve, type CollateralAtRiskPoint } from '@/lib/morpho/market-activity-math';
 
 /**
- * Blue market activity for the market detail page, from Morpho REST: rate history, the IRM
- * curve, and Muscadine vaults supplying the market. Cached ≤30s.
+ * Blue market activity for the market detail page, from Morpho REST (all public routes): rate
+ * history, the IRM curve, the largest suppliers (`/supply-positions`, Muscadine vaults named and
+ * always included), the largest borrowers with health from Morpho's indexed oracle price
+ * (`/borrow-positions` + `/v0/oracles/{o}/state`), the collateral-at-risk curve from those
+ * borrowers, and recent liquidations (`/transactions?type=liquidate`). Cached ≤30s.
  *
- * REST has no liquidation list and no supplier list; those sections are reported as
- * unavailable (`unavailable`), never as empty. Borrowers and the collateral-at-risk curve read
- * `/positions/health`, which Morpho serves on its private host only: they fill in when
- * `MORPHO_API_KEY` is set and say unavailable otherwise (the public host 404s).
+ * A section whose read fails is reported as unavailable (`unavailable`), never as empty.
  */
 
 const HISTORY_LOOKBACK = 'ninety_days';
 /** Utilization steps of 1% from 0% through 100% (101 samples). */
 const IRM_POINTS = 100;
 const ADAPTIVE_CURVE_TARGET = 0.9;
-/** Borrowers read from `/positions/health` (largest first is not guaranteed; the table pages). */
+/** Largest borrow positions read (one page; the table pages them client-side). */
 const BORROWER_ROWS = 1000;
+/** Largest supply positions read (one page). Muscadine vaults outside it are added. */
+const SUPPLIER_ROWS = 100;
+const LIQUIDATION_ROWS = 100;
 
 export type MarketBorrowerRow = {
   address: string;
@@ -92,10 +97,8 @@ export type MarketActivity = {
   apyAtTarget: number | null;
   fee: number | null;
   /**
-   * Sections Morpho REST cannot fill (no paid RPC or indexer is used): `borrowers` and
-   * `collateralAtRisk` need REST `/positions/health` (private host: `MORPHO_API_KEY`),
-   * `liquidations` has no REST route, and `suppliers` lists only Muscadine vaults.
-   * The UI says so instead of showing an empty table.
+   * Sections whose Morpho REST read failed (`suppliersMuscadineOnly`: the supplier list read
+   * failed and only Muscadine vaults are shown). The UI says so instead of an empty table.
    */
   unavailable: { borrowers: boolean; collateralAtRisk: boolean; liquidations: boolean; suppliersMuscadineOnly: boolean };
 };
@@ -151,33 +154,49 @@ export function irmCurveFromRateAtTarget(
   });
 }
 
-type HealthRow = { user_address?: string | null; collateral_assets?: string | null; borrow_shares?: string | null; ltv_wad?: string | null };
+type BorrowPositionRow = {
+  borrower_address?: string | null;
+  borrow_shares?: string | null;
+  borrow_assets?: string | null;
+  collateral_assets?: string | null;
+};
 
+const ORACLE_PRICE_SCALE = BigInt(10) ** BigInt(36);
+
+/**
+ * LTV of one position at an oracle price (Blue: `borrowed × 1e36 / (collateral × price)`),
+ * or null when the position has no collateral value. Pure.
+ */
+export function positionLtv(borrowAssets: bigint, collateralAssets: bigint, oraclePrice: bigint): number | null {
+  const collateralValue = collateralAssets * oraclePrice; // loan units × 1e36
+  if (collateralValue <= BigInt(0)) return null;
+  // 1e18 fixed point keeps precision for tiny LTVs.
+  return Number((borrowAssets * ORACLE_PRICE_SCALE * BigInt(1e18)) / collateralValue) / 1e18;
+}
+
+/** The largest borrow positions (`/borrow-positions`), health at Morpho's indexed oracle price. */
 async function loadBorrowers(
   chainId: number,
   marketId: string,
-  ctx: { lltv: number; borrowAssets: bigint; borrowShares: bigint; loanDecimals: number; collateralDecimals: number | null; loanPrice: number | null; collateralPrice: number | null }
-): Promise<MarketBorrowerRow[] | null> {
-  let rows: HealthRow[];
-  try {
-    rows = await morphoRestList<HealthRow>(`/v0/blue/markets/${morphoSelector(chainId, marketId)}/positions/health`, {
+  ctx: { lltv: number; oracle: string | null; loanDecimals: number; collateralDecimals: number | null; loanPrice: number | null; collateralPrice: number | null }
+): Promise<{ rows: MarketBorrowerRow[]; complete: boolean }> {
+  const [page, oracle] = await Promise.all([
+    morphoRestPage<BorrowPositionRow>(`/v0/blue/markets/${morphoSelector(chainId, marketId)}/borrow-positions`, {
       limit: BORROWER_ROWS,
-    });
-  } catch (error) {
-    if (error instanceof MorphoRestError && error.status === 404) return null;
-    throw error;
-  }
-  return rows
-    .filter((r) => r.user_address)
+    }),
+    ctx.oracle ? tryGetRestOraclePrice(chainId, ctx.oracle) : Promise.resolve(null),
+  ]);
+  const rows = page.data
+    .filter((r) => r.borrower_address && toBigInt(r.borrow_shares) > BigInt(0))
     .map((r) => {
-      const borrowAssets =
-        ctx.borrowShares > BigInt(0) ? (toBigInt(r.borrow_shares) * ctx.borrowAssets) / ctx.borrowShares : BigInt(0);
-      const ltv = wadToFraction(r.ltv_wad ?? null);
+      const borrowAssets = toBigInt(r.borrow_assets);
+      const collateral = toBigInt(r.collateral_assets);
+      const ltv = oracle ? positionLtv(borrowAssets, collateral, oracle.priceRaw) : null;
       const healthFactor = ltv && ltv > 0 ? ctx.lltv / ltv : null;
       return {
-        address: r.user_address!,
-        collateral: toBigInt(r.collateral_assets).toString(),
-        collateralUsd: ctx.collateralPrice === null || ctx.collateralDecimals === null ? null : rawToNumber(r.collateral_assets, ctx.collateralDecimals) * ctx.collateralPrice,
+        address: r.borrower_address!,
+        collateral: collateral.toString(),
+        collateralUsd: ctx.collateralPrice === null || ctx.collateralDecimals === null ? null : rawToNumber(collateral, ctx.collateralDecimals) * ctx.collateralPrice,
         borrowAssets: borrowAssets.toString(),
         borrowAssetsUsd: ctx.loanPrice === null ? null : rawToNumber(borrowAssets, ctx.loanDecimals) * ctx.loanPrice,
         healthFactor,
@@ -186,6 +205,50 @@ async function loadBorrowers(
       };
     })
     .sort((a, b) => (b.borrowAssetsUsd ?? 0) - (a.borrowAssetsUsd ?? 0));
+  return { rows, complete: page.cursor === null };
+}
+
+type SupplyPositionRow = { supplier_address?: string | null; supply_assets?: string | null; supply_shares?: string | null };
+
+/**
+ * The largest supply positions (`/supply-positions`, one page) merged with Muscadine vaults:
+ * a row whose address is a Muscadine adapter is named after its vault, and a Muscadine vault
+ * outside the page is added. Re-sorted largest first.
+ */
+export function mergeSuppliers(
+  page: ReadonlyArray<{ address: string; supplyAssets: bigint }>,
+  muscadine: ReadonlyArray<MarketSupplierRow>,
+  toUsd: (raw: bigint) => number | null
+): MarketSupplierRow[] {
+  const byAddress = new Map(muscadine.map((r) => [r.address.toLowerCase(), r]));
+  const out: MarketSupplierRow[] = page.map((p) => {
+    const vault = byAddress.get(p.address.toLowerCase());
+    byAddress.delete(p.address.toLowerCase());
+    return {
+      address: p.address,
+      supplyAssets: p.supplyAssets.toString(),
+      supplyAssetsUsd: toUsd(p.supplyAssets),
+      vaultAddress: vault?.vaultAddress ?? null,
+      vaultName: vault?.vaultName ?? null,
+    };
+  });
+  out.push(...byAddress.values());
+  return out.sort((a, b) => {
+    const d = toBigInt(b.supplyAssets) - toBigInt(a.supplyAssets);
+    return d > BigInt(0) ? 1 : d < BigInt(0) ? -1 : 0;
+  });
+}
+
+async function loadSupplyPage(chainId: number, marketId: string) {
+  const page = await morphoRestPage<SupplyPositionRow>(`/v0/blue/markets/${morphoSelector(chainId, marketId)}/supply-positions`, {
+    limit: SUPPLIER_ROWS,
+  });
+  return {
+    rows: page.data
+      .filter((r) => r.supplier_address && toBigInt(r.supply_assets) > BigInt(0))
+      .map((r) => ({ address: r.supplier_address!, supplyAssets: toBigInt(r.supply_assets) })),
+    complete: page.cursor === null,
+  };
 }
 
 /** Muscadine vaults supplying this market (from the shared vault snapshots). */
@@ -246,12 +309,19 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
         if (error instanceof MorphoRestError && error.status === 404) return null;
         throw error;
       }
-      const [loanToken, collateralToken, loanPrice, collateralPrice, suppliers] = await Promise.all([
+      const marketPath = morphoSelector(chainId, marketId);
+      const warn = (what: string) => (error: unknown) => {
+        logger.warn(`Morpho REST ${what} read failed`, { market: marketPath, error: error instanceof Error ? error.message : String(error) });
+        return null;
+      };
+      const [loanToken, collateralToken, loanPrice, collateralPrice, suppliers, supplyPage, liquidations] = await Promise.all([
         getRestToken(chainId, market.loan_token),
         market.collateral_token ? getRestToken(chainId, market.collateral_token).catch(() => null) : Promise.resolve(null),
         tryGetRestTokenPriceUsd(chainId, market.loan_token),
         market.collateral_token ? tryGetRestTokenPriceUsd(chainId, market.collateral_token) : Promise.resolve(null),
         loadMuscadineSuppliers(chainId, marketId),
+        loadSupplyPage(chainId, marketId).catch(warn('supply positions')),
+        loadRecentLiquidations(chainId, marketId, LIQUIDATION_ROWS).catch(warn('liquidations')),
       ]);
       const sorted = [...(history ?? [])].filter((p) => Number.isFinite(p.timestamp)).sort((a, b) => a.timestamp - b.timestamp);
       const fee = wadToFraction(state.fee_wad) ?? 0;
@@ -259,25 +329,25 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
       const borrowAssets = toBigInt(state.total_borrow_assets);
       const lltv = wadToFraction(market.lltv_wad) ?? 0;
 
-      const borrowers = await loadBorrowers(chainId, marketId, {
+      const borrowerRead = await loadBorrowers(chainId, marketId, {
         lltv,
-        borrowAssets,
-        borrowShares: toBigInt((state as { total_borrow_shares?: string | null }).total_borrow_shares),
+        oracle: market.oracle_address ?? null,
         loanDecimals: loanToken.decimals,
         collateralDecimals: collateralToken?.decimals ?? null,
         loanPrice,
         collateralPrice,
-      }).catch((error: unknown) => {
-        logger.warn('Morpho REST borrowers read failed', { marketId, error: error instanceof Error ? error.message : String(error) });
-        return null;
-      });
+      }).catch(warn('borrow positions'));
+      const borrowers = borrowerRead?.rows ?? null;
+      const toLoanUsd = (raw: bigint) => (loanPrice === null ? null : rawToNumber(raw, loanToken.decimals) * loanPrice);
+      const supplierRows = supplyPage ? mergeSuppliers(supplyPage.rows, suppliers.rows, toLoanUsd) : suppliers.rows;
 
       return {
         borrowers: borrowers ?? [],
-        borrowerCount: borrowers ? borrowers.length : null,
-        suppliers: suppliers.rows,
-        supplierCount: null,
-        liquidations: [],
+        // A full first page is the whole list; past it the count is unknown.
+        borrowerCount: borrowerRead?.complete ? borrowers!.length : null,
+        suppliers: supplierRows,
+        supplierCount: supplyPage?.complete ? supplierRows.length : null,
+        liquidations: liquidations?.rows ?? [],
         warning: suppliers.failed ? 'Some Muscadine vault reads failed; vaults may be missing from Suppliers.' : null,
         collateralAtRisk: borrowers ? collateralAtRiskCurve(borrowers) : [],
         collateralAtRiskSource: 'topBorrowers',
@@ -298,12 +368,13 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
         unavailable: {
           borrowers: borrowers === null,
           collateralAtRisk: borrowers === null,
-          liquidations: true,
-          suppliersMuscadineOnly: true,
+          liquidations: liquidations === null,
+          suppliersMuscadineOnly: supplyPage === null,
         },
       } satisfies MarketActivity;
     },
-    (activity) => activity == null || activity.warning == null
+    // A failed section is retried on the next request, not held for 30s.
+    (activity) => activity == null || (activity.warning == null && !Object.values(activity.unavailable).some(Boolean))
   );
 }
 

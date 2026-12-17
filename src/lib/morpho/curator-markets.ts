@@ -1,4 +1,6 @@
 import { MorphoRestError, isMorphoRestNotFound, morphoRestGet, morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
+import { loadRealizedBadDebtAmount } from '@/lib/morpho/market-liquidations.server';
+
 import { rawToNumber, toBigInt, tryGetRestTokenPriceUsd, type RestMarket } from '@/lib/morpho/rest-data';
 import { loadMarketCollateralAssets, loadMarketDetails, loadPrices, type MarketDetails } from '@/lib/morpho/rest-markets';
 import { loadRestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
@@ -21,6 +23,9 @@ import {
 import { getOraclePriceSnapshot, type OraclePriceSnapshot } from '@/lib/morpho/oracle-price';
 import { BASE_CHAIN_ID } from '@/lib/constants';
 import type { Address } from 'viem';
+
+/** Bad-debt scan budget on the market detail (the scan keeps going past it). */
+const BAD_DEBT_BUDGET_MS = 6_000;
 
 export type CuratorMarketListItem = {
   marketId: string;
@@ -62,7 +67,7 @@ export type MuscadineMarketVaultRef = {
 
 export type MarketBadDebtAmount = {
   usd: number | null;
-  /** Loan-token raw units from Morpho GraphQL. */
+  /** Loan-token raw units. */
   underlying: string | null;
 };
 
@@ -276,7 +281,7 @@ export async function fetchCuratorMarketDetail(
   const loanDecimals = details.loanToken.decimals;
   // Unknown collateral token (failed read) leaves collateral USD unknown, never a guessed scale.
   const collateralDecimals = details.collateralToken?.decimals ?? null;
-  const [spotLoanUsd, spotCollateralUsd, collateralRaw, listedCheck, sixHourSupplyApy] = await Promise.all([
+  const [spotLoanUsd, spotCollateralUsd, collateralRaw, listedCheck, sixHourSupplyApy, badDebt] = await Promise.all([
     tryGetRestTokenPriceUsd(chainId, details.market.loan_token),
     details.market.collateral_token ? tryGetRestTokenPriceUsd(chainId, details.market.collateral_token) : Promise.resolve(null),
     loadMarketCollateralAssets(chainId, details.marketId),
@@ -291,6 +296,13 @@ export async function fetchCuratorMarketDetail(
     )
       .then((d) => d.supply_apy_averages?.['6h'] ?? null)
       .catch(() => null),
+    // Σ bad debt over the market's REST liquidations; a busy market's first scan finishes in the
+    // background and shows on the next poll.
+    loadRealizedBadDebtAmount(
+      chainId,
+      { marketId: details.marketId, loanAsset: { address: details.market.loan_token, decimals: loanDecimals } },
+      BAD_DEBT_BUDGET_MS
+    ).catch(() => null),
   ]);
   const listItem = restMarketToListItem(details, chainId, listedCheck.length > 0, spotLoanUsd, muscadineIndex);
   // The detail's "6H net supply APY" row is Morpho's 6h average (one call; too many for the list).
@@ -319,8 +331,7 @@ export async function fetchCuratorMarketDetail(
     oracle: null,
     irmAddress: details.market.irm_address,
     lltv: details.market.lltv_wad,
-    // Not in Morpho REST: the bad-debt F override cannot fire.
-    realizedBadDebt: null,
+    realizedBadDebt: badDebt ? { usd: badDebt.usd } : null,
     state: {
       sizeUsd: listItem.sizeUsd,
       supplyAssetsUsd: listItem.supplyAssetsUsd,
@@ -387,8 +398,8 @@ export async function fetchCuratorMarketDetail(
     borrowApy: details.borrowApy,
     borrowAssetsUsd: toLoanUsd(borrowRaw),
     collateralAssetsUsd,
-    // Not in Morpho REST.
-    realizedBadDebt: null,
+    realizedBadDebt: badDebt,
+    // Not in Morpho REST (open bad debt needs every position's health).
     unrealizedBadDebt: null,
     scores,
     oracleTimestampData,

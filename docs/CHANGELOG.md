@@ -4,6 +4,13 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-17 — Dependency bumps; new Morpho REST routes restore holders, market activity and bad debt
+
+- Deps: next / eslint-config-next 16.5.3, viem 2.58.14 with ox 0.16.7, react-query 5.108.8, lucide-react 1.94, radix tabs 1.2.5, tw-animate-css 1.5, types, vite 8.4.4; `semver@^7` override → 7.8.6 (GHSA-rfgr-cjwv-66j6); `npm audit` clean. ESLint 10 / TypeScript 7 still blocked by plugin peers.
+- Re-checked the OpenAPI spec. New public routes used: vault `/positions` → vault **Holders**, dashboard **Users** KPI + Top holders (`vault-holders.server.ts`, `protocol-users.server.ts`); market `/supply-positions`, `/borrow-positions`, `/transactions?type=liquidate` → Suppliers, Borrowers (health at Morpho's indexed oracle price), Collateral at risk, Recent liquidations, all without an API key.
+- Realized bad debt is back: Σ `bad_debt_assets` over each market's liquidations (`market-liquidations.server.ts`, incremental per market), on the risk tab and the Blue detail; the "bad debt > $1 ⇒ F" override fires again.
+- Vault `listed` from membership in `/v0/vaults-v2`. Docs: `docs/morpho-rest-migration.md` §3–5.
+
 ## 2026-12-09 — Checked migration docs against Morpho's GraphQL migration guide
 
 - APY history: confirmed trailing-average windows per `lookback` (`seven_days` hourly but 1-day averages; `ninety_days` 30-day), so the market Rates chart stays realized.

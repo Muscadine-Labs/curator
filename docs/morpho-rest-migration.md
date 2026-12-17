@@ -58,41 +58,41 @@ REST adds a route. Section 4 lists each drop with restore steps.
 - **Instant APY is computed.** Vault net APY = Σ(funded market supply APY × vault supply) / total assets × (1 − performance fee) − management fee; market rates come from the Adaptive Curve IRM at the indexed utilization with the stored rate at target (same as Morpho's figure). Non-Adaptive-Curve markets fall back to REST 6h averages. GraphQL `avgNetApy` (a 6h-ish average) now shows the instant figure in the detail's `avgApy` fields.
 - **Markets browser:** "Market size" = supply USD (GraphQL `sizeUsd` was a different, sometimes larger Morpho measure). The APY column is the instant supply APY (was a 6h net average; the detail page still shows Morpho's 6h average). Total liquidity (Public Allocator–inclusive) is only on the detail page, from REST `/liquidity` (`market_liquidity + reallocatable_liquidity`), which counts more reallocatable liquidity than GraphQL's figure did. The list is cached **2 minutes** (exception to the 30s ceiling): ~110 REST calls per refresh would otherwise use most of the 333 req/min sustained public limit.
 - **Unlisted Blue markets** that no Muscadine vault caps are not in the browser.
-- **Vault status:** REST has no `listed` flag on the vault object; every configured vault was `listed: false` on GraphQL, so status stays "paused".
-- **`depositors`** on vault rows is `null` (it was hard-coded 0 on the list already).
+- **Vault status (updated 2026-12-17):** REST has no `listed` field on the vault object, but `/v0/vaults-v2` lists listed vaults only, so `snapshot.listed` = membership (37 Base vaults; no Muscadine vault, so status stays "paused", as on GraphQL). A failed list read leaves it unknown.
+- **`depositors`** on vault rows is `null` (it was hard-coded 0 on the list already; nothing shows it).
 
 ## 4. Dropped until Morpho adds them
 
 Each: what went away, what is shown now, how to restore.
 
-### 4.1 Vault holders and the unique-users KPI
-- **Gone:** vault Overview **Holders** section, dashboard **Users** KPI and its detail (top holders across vaults), `/api/vaults/[id]/holders`, `/api/protocol-users`, `useVaultHolders`, `useProtocolUsers`, `VaultHolders.tsx`, `DepositorAddress.tsx`, `paginate-v2-positions.ts`, `vault-adapter-holders.server.ts` (adapter filtering for user counts).
-- **Restore when** REST has a vault-wide positions route: bring the files back from git history (commit "Vault list and protocol stats read Morpho REST; drop holder and transaction views"), swap their GraphQL `positions` pages for the REST route, re-add the KPI card in `src/app/page.tsx` and `users` in `ProtocolStatKey`.
+### 4.1 Vault holders and the unique-users KPI — restored 2026-12-17
+- Morpho added public `/v0/vaults-v2/{v}/positions` (every nonzero holder, largest shares first, `user_address` / `shares` / `assets`). The vault Overview **Holders** section, the dashboard **Users** KPI and its **Top holders** detail, `/api/vaults/[id]/holders` and `/api/protocol-users` are back (`vault-holders.server.ts`, `protocol-users.server.ts`; adapter holders still dropped by `vault-adapter-holders.server.ts`). USD is at today's price. Checked 2026-12-17: mpUSDC 5 holders (dead shares dropped), 6 unique users across active vaults.
 
 ### 4.2 Vault and protocol transaction tables
 - **Gone:** vault Overview **Transactions** section, the protocol transactions table under Users, `/api/vaults/[id]/transactions`, `/api/protocol-transactions`, `useVaultTransactions`, `VaultTransactions.tsx`, `vault-v2-tx-amounts.ts`, `vault-v2-transaction-utils.ts`.
-- **Restore when** REST has a vault-wide activity route (rows like `/users/{u}/position/activity`): same commit as 4.1.
+- **Restore when** REST has a vault-wide activity route (rows like `/users/{u}/position/activity`): bring the files back from git history (commit "Vault list and protocol stats read Morpho REST; drop holder and transaction views"). Still missing on 2026-12-17.
 
 ### 4.3 Allocation history
 - **Moves are still gone:** the Dec 2 PR (curator#93) dropped the allocate / deallocate list and Activity's allocation rows. Restore them from that PR when REST lists allocate / deallocate transactions.
 - **Balances are back (2026-11-29):** the Allocation tab's **Allocation history** chart reads REST `/v0/vaults-v2/{v}/caps/history?lookback=` (one call per vault; `seven_days` hourly, longer lookbacks daily). Each market cap's `allocation` is the adapter's live position (interest included), which is why the Dec 2 PR could not use it for a moves list, but it is exactly what a balance-over-time chart needs. Checked 2026-11-29 on mfUSDC: the newest point's market sum matches REST `/state` `allocated_assets` (27,331.79 vs 27,331.84 USDC, the gap is interest since the point).
 
-### 4.4 Market liquidations, full supplier list, borrowers, collateral at risk
-- **Now:** those panels say "Not available from Morpho's API yet" (`MarketActivity.unavailable`); Suppliers lists Muscadine vaults only.
-- **Borrowers and collateral at risk need an API key, not a new route.** `/positions/health` is in the spec with `security: ApiKeyAuth` and `servers: private.api.morpho.org`, so the public host 404s (that was the "404 on 2026-11-25"). `loadBorrowers` already reads it (row fields `user_address`, `collateral_assets`, `borrow_shares`, `ltv_wad` match the spec) and the REST client switches to the private host when `MORPHO_API_KEY` is set, so setting the key on Vercel turns both panels on with no code change. The route covers listed markets only; `ltv_wad` is max uint256 when collateral is worth 0.
-- **Vault suppliers:** `/v0/blue/markets/{m}/vaults` (also private) lists every V1 / V2 vault configured for or holding the market, but only `vault_address` and `version`, no amounts. Amounts would still need each vault's allocations read, so Suppliers stays Muscadine-only for now.
-- **Liquidations / EOA suppliers:** no REST route. Add it in `market-activity.server.ts` and clear the matching `unavailable` flag when Morpho ships one.
+### 4.4 Market liquidations, suppliers, borrowers, collateral at risk — restored 2026-12-17
+Morpho added three **public** market routes (no API key):
+- **Suppliers:** `/v0/blue/markets/{m}/supply-positions` (largest supply shares first). The top 100 are merged with Muscadine vaults (`mergeSuppliers`: a Muscadine adapter row is named after its vault; a Muscadine vault outside the page is added). The count shows when the list fits one page.
+- **Borrowers and collateral at risk:** `/borrow-positions` (largest first; `borrow_assets` accrued, `collateral_assets`). Health = LLTV / LTV, LTV = `borrowed × 1e36 / (collateral × price)` at Morpho's indexed oracle price (`/v0/oracles/{o}/state`, same indexer as the positions). The top 1,000 positions feed the collateral-at-risk curve. `/positions/health` (private) is no longer read.
+- **Liquidations:** `/transactions?type=liquidate` (newest first, `repaid_assets`, `seized_assets`, `bad_debt_assets`, liquidator, borrower). The panel shows the newest 100.
+- A failed read sets its `MarketActivity.unavailable` flag ("Morpho's API did not answer") and the response is not cached. Checked 2026-12-17 on a Base wstETH/USDC market: 43 suppliers, 200+ borrowers, health 1.23 for the largest, curve and liquidations filled.
 
 ### 4.5 Realized / unrealized bad debt
-- **Now:** `null`; the risk "bad debt > $1 ⇒ F" override cannot fire, and the detail rows show "—".
-- **Restore when** REST exposes bad debt: set `realizedBadDebt` in `loadRiskPositions` and `fetchCuratorMarketDetail`.
+- **Realized: restored 2026-12-17** from the liquidation feed: Σ `bad_debt_assets` over every `liquidate` event (`market-liquidations.server.ts`). The first read of a market scans the whole feed (1,000 a page; Base cbBTC/USDC has ~38k, 38 pages, ~15s), later reads page only events newer than the newest counted (one 100-row page). Past 60 pages the total is null, never a partial sum. The risk route and the Blue detail wait 6s; a longer cold scan finishes in the background. USD at today's loan price. Checked 2026-12-17: of 33 markets Muscadine vaults cap, one has real bad debt (5,939.77 USDC, graded F); the rest are 0 or under $0.10.
+- **Unrealized** (open bad debt) still needs every position's health against the oracle: stays null.
 
 ### 4.6 Morpho `warnings`, oracle creation date / indexed type
 - **Now:** empty / null. Restore from REST if added.
 
 ## 5. Gap register: GraphQL fields REST does not have
 
-Checked 2026-11-29 against https://docs.morpho.org/openapi.json. For each gap: could one cheap
+Checked 2026-11-29, re-checked **2026-12-17** against https://docs.morpho.org/openapi.json (new public routes since: vault `/positions`, market `/supply-positions`, `/borrow-positions`, `/transactions`, `/public-allocator-vaults`, `/v0/blocks/{b}/timestamp`, `/v0/curators`; vault `state/history` gained `pa_reallocatable_assets`; `apy/history` gained `six_hours` and `apy_excluding_loss`). For each gap: could one cheap
 on-chain read (a multicall curator already makes, or one more call in it) fill it? If yes it
 would be added; if not, it stays dropped until Morpho adds a field. **Re-check the spec before
 touching a row**: Morpho keeps adding routes, and private routes (`private.api.morpho.org`,
@@ -100,16 +100,17 @@ needs `MORPHO_API_KEY`) are marked `security: ApiKeyAuth`.
 
 | GraphQL field | Used for | REST today | Cheap RPC? | Decision | Watch for |
 | --- | --- | --- | --- | --- | --- |
-| Vault `positions` (all holders) | Holders section, Users KPI, depositor count | Per user only | **No.** Holders come from `Transfer` logs over the vault's life; free Alchemy caps `eth_getLogs` at 10 blocks | Dropped (§4.1) | A vault positions / holders route |
+| Vault `positions` (all holders) | Holders section, Users KPI | **Now in REST** (`/v0/vaults-v2/{v}/positions`, public) | Not needed | Restored (§4.1) | — |
 | `vaultV2transactions` (vault-wide) | Vault and protocol transaction tables | Per user only (`/position/activity`) | **No** (same logs) | Dropped (§4.2) | A vault-wide `/activity` route |
-| `vaultV2AllocationTransactions` | Allocate / deallocate list, Activity rows | `/caps/history` (balances) | **No** (`Allocate` / `Deallocate` logs) | Balances chart from `caps/history`; moves dropped (§4.3) | Allocation transactions route |
-| Market borrowers, collateral at risk | Market detail | **Private** `/positions/health` | Not needed | On with `MORPHO_API_KEY` (§4.4) | — |
-| Market suppliers (all) | Suppliers table | **Private** `/blue/markets/{m}/vaults` (vault addresses only) | Partly: amounts would be one more `/allocations` read per vault, not RPC; EOA suppliers need logs | Muscadine vaults only (§4.4) | Supplier positions route |
-| Market liquidations | Recent liquidations | None | **No** (`Liquidate` logs) | Dropped (§4.4) | Liquidations route |
-| `realizedBadDebt` / `badDebt` | Risk "bad debt ⇒ F" override, detail rows | None | **No.** Blue keeps no bad-debt total in storage; it is only in `Liquidate` events. Unrealized bad debt needs every position (private health route) | `null` (§4.5) | A bad debt field on market state |
+| `vaultV2AllocationTransactions` | Allocate / deallocate list, Activity rows | `/caps/history` (balances) | **No** (`Allocate` / `Deallocate` logs) | Balances chart from `caps/history`; moves dropped (§4.3). Market `/transactions` (2026-12-17) has supply / withdraw rows whose `position_owner_address` is our adapter, but no owner filter: busy markets would need thousands of rows paged per refresh, so not used | Allocation transactions route, or an owner filter on market `/transactions` |
+| Market borrowers, collateral at risk | Market detail | **Now public** (`/borrow-positions`) | Oracle price from REST `/oracles/{o}/state` | Restored (§4.4) | — |
+| Market suppliers (all) | Suppliers table | **Now public** (`/supply-positions`) | Not needed | Top 100 + Muscadine vaults (§4.4) | — |
+| Market liquidations | Recent liquidations | **Now public** (`/transactions?type=liquidate`) | Not needed | Restored (§4.4) | — |
+| `realizedBadDebt` | Risk "bad debt ⇒ F" override, detail rows | Σ `bad_debt_assets` over `/transactions?type=liquidate` | Not needed | Restored (§4.5) | A bad debt total on market state (would drop the scan) |
+| `badDebt` (unrealized) | Detail row | None | **No** (every position's health) | `null` (§4.5) | — |
 | Market `warnings`, vault `warnings` | Detail badges | None | **No.** Morpho's off-chain checks | Empty (§4.6) | — |
 | Oracle creation date, indexed oracle type | Oracle panel | None | Type: already decoded on chain. Date: **no** (contract creation needs an explorer or trace API) | Type on chain; date null (§4.6) | — |
-| Vault `listed` | Vault status | None | **No** (off-chain curation) | Status stays "paused" (§3) | A `listed` flag on `/v0/vaults-v2/{v}` |
+| Vault `listed` | Vault status | Membership in `/v0/vaults-v2` (lists listed vaults only) | Not needed | `snapshot.listed` (§3) | A `listed` flag on `/v0/vaults-v2/{v}` |
 | Market `sizeUsd` | Browser size column | None | **No** (Morpho's own measure) | Supply USD (§3) | — |
 | Unlisted Blue markets no vault caps | Browser | `/v0/blue/markets` lists them (omit `listed`), but with no state: one `/state` read each | Not needed (REST has them); the cost is REST calls, not RPC: one per market against a 333 req/min sustained limit | Not shown (§3) | Market state included in the list route |
 | Rate at target history | Rates chart | Current rate at target only | **No** (archive reads at past blocks) | Current value only (§2) | `rate_at_target` in `state/history` |

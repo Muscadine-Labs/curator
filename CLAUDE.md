@@ -592,9 +592,14 @@ is business vaults only.
 
 Protocol TVL (`getVaultAddressesForProtocolStats`) sums every business vault:
 REST `state/history` per vault, each day priced with DefiLlama's price for that
-day. The active-vault KPI uses `getActiveVaultAddressesForStats`. There is **no
-unique-users KPI, holders table or transaction table**: Morpho REST has no
-vault-wide holder or transaction list (see `docs/morpho-rest-migration.md` §4).
+day. The active-vault KPI uses `getActiveVaultAddressesForStats`. The **Users** KPI
+and its detail (top holders across active vaults) and the vault Overview **Holders**
+section read REST `/v0/vaults-v2/{v}/positions` (every holder, read in full;
+`lib/morpho/vault-holders.server.ts`, `protocol-users.server.ts`; zero / dead
+addresses dropped, another vault's V2 adapter dropped via `findVaultAdapterHolders`).
+USD is at today's price. A failed vault read puts `warning` on the response (not
+cached). There is still **no transaction table**: REST has no vault-wide activity
+list (see `docs/morpho-rest-migration.md` §4).
 
 **Top nav + Sidebar** — Topbar areas: Overview · Vaults · Markets · Curator ·
 Business (`lib/nav/areas.ts`). Sidebar is **area-scoped**. Under **Vaults**: All
@@ -693,7 +698,10 @@ field REST lacks, with the RPC check and the route to watch for, is the §5 gap 
 - Instant APYs are computed (`marketRates`, Adaptive Curve IRM with the stored
   rate at target); vault net APY = Σ market supply APY × supply / total assets,
   net of fees. History APY = realized APY from share-price growth.
-- No `realizedBadDebt`, `warnings`, `listed` (vault), oracle creation date.
+- Realized bad debt = Σ `bad_debt_assets` over `/v0/blue/markets/{m}/transactions?type=liquidate`
+  (`lib/morpho/market-liquidations.server.ts`: one full scan per market, then only newer
+  events; null past 60 pages). Vault `listed` = membership in `/v0/vaults-v2` (listed
+  vaults only; `snapshot.listed`). No `warnings`, oracle creation date.
 - Public limit 750 req/min per IP (7-day block past 3,334 in 10 min). The markets
   browser list is cached 2 min for this reason; set `MORPHO_API_KEY` first.
 
@@ -737,8 +745,11 @@ route get supply/borrow/collateral USD from `fetch-markets-by-id.ts` so they are
 scored on real data.
 
 **Bad debt override:** if `market.realizedBadDebt.usd > 1`, force **grade F** and
-**score 0** regardless of components. Morpho REST has no bad debt, so this cannot fire
-until it does (`realizedBadDebt` is null). **Unknown collateral** (a failed
+**score 0** regardless of components. Bad debt comes from REST liquidations
+(`loadRealizedBadDebtAmount`, USD at today's loan price): the risk route and the Blue
+market detail wait up to 6s for it; a busy market's first scan (Base cbBTC/USDC: 38
+pages) finishes in the background and the next refresh has it. Until then it is null
+(unknown), never 0. **Unknown collateral** (a failed
 `state/history` read) leaves headroom and coverage out (`collateralUnknown`): the
 composite is then 50% utilization + 50% oracle, never an unknown scored as 0.
 
@@ -1082,13 +1093,15 @@ share in REST `state/history`, utilization history, 7/30/90D averages, IRM
 breakdown: target utilization from `targetUtilization` on the detail response,
 borrow/repay to target = `target × supply − borrow`, IRM curve computed from the
 current rate at target every 1% (`irmCurveFromRateAtTarget`); no rate-at-target
-history in REST), **Suppliers** = Muscadine vaults supplying the market (from the
-vault snapshots; REST has no supplier list). **Borrowers** and **Collateral at
-risk** read REST `/positions/health`, which Morpho serves on its **private** host
-only (`private.api.morpho.org`, API key; the public host 404s). With
-`MORPHO_API_KEY` set the REST client already uses that host and they fill in;
-without it they show "Not available from Morpho's API yet"; **Liquidations**
-always say so (no REST route). `MarketActivity.unavailable` drives those messages.
+history in REST), **Suppliers** = the top 100 from public REST `/supply-positions`
+merged with Muscadine vaults (`mergeSuppliers`: a Muscadine adapter row is named after
+its vault, a Muscadine vault outside the page is added). **Borrowers** = the top 1,000
+from public `/borrow-positions`; health = LLTV / LTV with LTV =
+`borrowed × 1e36 / (collateral × price)` at Morpho's indexed oracle price
+(`/v0/oracles/{o}/state`, `positionLtv`). **Collateral at risk** is built from those
+borrowers. **Liquidations** = the newest 100 from `/transactions?type=liquidate`.
+`/positions/health` (private host) is no longer read. A section whose read failed sets
+its `MarketActivity.unavailable` flag and the response is not cached.
 Tables paginate 10/page
 with the shared `components/ui/pagination-bar.tsx`. Pure math:
 `lib/morpho/market-activity-math.ts`.
@@ -2071,8 +2084,9 @@ for.
 
 ### 16.4 Paginated tables
 
-Holders and transaction tables were removed (Morpho REST has no vault-wide list;
-see `docs/morpho-rest-migration.md` §4). New paginated tables use 10 rows per page
+The vault Holders table (`VaultHolders.tsx`) is back on REST `/positions`; the
+transaction tables stay removed (REST has no vault-wide activity list; see
+`docs/morpho-rest-migration.md` §4). New paginated tables use 10 rows per page
 with the shared `components/ui/pagination-bar.tsx`.
 
 ---

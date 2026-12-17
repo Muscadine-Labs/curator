@@ -94,7 +94,7 @@ export interface MarketRiskScores {
   oracleScore: number; // [0, 100] - Oracle Freshness & Reliability
   marketRiskScore: number; // [0, 100]
   grade: MarketRiskGrade;
-  realizedBadDebt?: number | null; // Realized bad debt (USD), when the source has it (Morpho REST does not)
+  realizedBadDebt?: number | null; // Realized bad debt (USD): Σ bad_debt_assets over REST liquidations, null when unknown
   /**
    * The market's total collateral could not be read (Morpho REST `state/history` failed), so
    * headroom and coverage are left out and the composite is the average of utilization and

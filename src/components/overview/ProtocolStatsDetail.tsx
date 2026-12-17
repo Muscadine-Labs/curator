@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -18,15 +19,20 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import type { ProtocolStats } from '@/lib/hooks/useProtocolStats';
+import { useProtocolUsers } from '@/lib/hooks/useProtocolUsers';
+import { DepositorAddress } from '@/components/DepositorAddress';
+import { getTokenDisplayDecimals } from '@/lib/format/asset-decimals';
+import { getScanUrlForChain, BASE_CHAIN_ID } from '@/lib/constants';
 import { useRevenueSource } from '@/lib/RevenueSourceContext';
 import { getVaultPageHref } from '@/lib/config/vaults';
 import {
+  formatRawTokenAmount,
   formatFullUSD,
   formatUSD,
 } from '@/lib/format/number';
 import { formatUtcTooltipDate } from '@/lib/utils/utc-calendar';
 
-export type ProtocolStatKey = 'tvl' | 'fees' | 'vaults';
+export type ProtocolStatKey = 'tvl' | 'fees' | 'users' | 'vaults';
 
 const PAGE_SIZE = 10;
 
@@ -340,6 +346,224 @@ function VaultsDetail({ stats }: { stats: ProtocolStats }) {
   );
 }
 
+function UsersDetail() {
+  const { data, isLoading, error } = useProtocolUsers();
+  const [userPage, setUserPage] = useState(0);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const scanUrl = getScanUrlForChain(BASE_CHAIN_ID);
+
+  const users = useMemo(() => data?.users ?? [], [data?.users]);
+  const userTotalPages = Math.max(1, Math.ceil(users.length / PAGE_SIZE));
+  const safeUserPage = Math.min(userPage, userTotalPages - 1);
+  const pagedUsers = useMemo(
+    () => users.slice(safeUserPage * PAGE_SIZE, safeUserPage * PAGE_SIZE + PAGE_SIZE),
+    [users, safeUserPage]
+  );
+
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="text-sm font-semibold">Top holders</h3>
+        <p className="text-xs text-muted-foreground">
+          Unique depositors across active vaults · tap a row for vault holdings
+          (token + USD) · {PAGE_SIZE} / page
+        </p>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-2">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ) : error ? (
+        <p className="text-sm text-red-600 dark:text-red-400">Failed to load users.</p>
+      ) : data?.warning ? (
+        <p className="text-sm text-amber-700 dark:text-amber-300">{data.warning}</p>
+      ) : users.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No users found.</p>
+      ) : (
+        <>
+          {/* Mobile cards */}
+          <div className="space-y-2 sm:hidden">
+            {pagedUsers.map((u, i) => {
+              const rank = safeUserPage * PAGE_SIZE + i + 1;
+              const isOpen = expanded === u.address.toLowerCase();
+              return (
+                <div
+                  key={u.address}
+                  className="rounded-md border border-border/60"
+                >
+                  <button
+                    type="button"
+                    className="flex w-full touch-manipulation items-start justify-between gap-3 px-3 py-2.5 text-left"
+                    onClick={() =>
+                      setExpanded(isOpen ? null : u.address.toLowerCase())
+                    }
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[10px] text-muted-foreground">#{rank}</p>
+                      <DepositorAddress address={u.address} startChars={6} endChars={4} />
+                      <p className="text-[11px] text-muted-foreground">
+                        {u.vaultCount} vault{u.vaultCount === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    <p className="shrink-0 font-mono text-xs tabular-nums">
+                      {formatFullUSD(u.totalUsd)}
+                    </p>
+                  </button>
+                  {isOpen && (
+                    <div className="space-y-2 border-t border-border/60 bg-muted/30 px-3 py-2">
+                      {u.positions.map((p) => {
+                        const decimals = p.assetDecimals ?? 18;
+                        const display = getTokenDisplayDecimals(
+                          p.assetSymbol,
+                          decimals
+                        );
+                        return (
+                          <div
+                            key={`${u.address}-${p.vaultAddress}`}
+                            className="flex items-start justify-between gap-2 text-xs"
+                          >
+                            <Link
+                              href={`/vault/${p.vaultAddress}`}
+                              className="min-w-0 font-medium hover:underline"
+                            >
+                              {p.vaultName}
+                            </Link>
+                            <div className="shrink-0 text-right tabular-nums">
+                              <p>
+                                {p.assets
+                                  ? `${formatRawTokenAmount(p.assets, decimals, display)} ${p.assetSymbol}`
+                                  : '—'}
+                              </p>
+                              <p className="text-muted-foreground">
+                                {p.assetsUsd != null
+                                  ? formatFullUSD(p.assetsUsd)
+                                  : '—'}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      <a
+                        href={`${scanUrl}/address/${u.address}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline dark:text-blue-400"
+                      >
+                        Explorer <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden sm:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-10">#</TableHead>
+                  <TableHead>User</TableHead>
+                  <TableHead className="text-right">Vaults</TableHead>
+                  <TableHead className="text-right">Total USD</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {pagedUsers.map((u, i) => {
+                  const rank = safeUserPage * PAGE_SIZE + i + 1;
+                  const isOpen = expanded === u.address.toLowerCase();
+                  return (
+                    <Fragment key={u.address}>
+                      <TableRow
+                        className="cursor-pointer"
+                        onClick={() =>
+                          setExpanded(isOpen ? null : u.address.toLowerCase())
+                        }
+                      >
+                        <TableCell className="text-xs text-muted-foreground">
+                          {rank}
+                        </TableCell>
+                        <TableCell>
+                          <DepositorAddress
+                            address={u.address}
+                            href={`${scanUrl}/address/${u.address}`}
+                            startChars={8}
+                            endChars={6}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        </TableCell>
+                        <TableCell className="text-right tabular-nums text-xs">
+                          {u.vaultCount}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs">
+                          {formatFullUSD(u.totalUsd)}
+                        </TableCell>
+                      </TableRow>
+                      {isOpen && (
+                        <TableRow>
+                          <TableCell colSpan={4} className="bg-muted/30">
+                            <div className="space-y-2 py-1">
+                              {u.positions.map((p) => {
+                                const decimals = p.assetDecimals ?? 18;
+                                const display = getTokenDisplayDecimals(
+                                  p.assetSymbol,
+                                  decimals
+                                );
+                                return (
+                                  <div
+                                    key={`${u.address}-${p.vaultAddress}`}
+                                    className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                                  >
+                                    <Link
+                                      href={`/vault/${p.vaultAddress}`}
+                                      className="font-medium hover:underline"
+                                    >
+                                      {p.vaultName}
+                                    </Link>
+                                    <div className="text-right tabular-nums">
+                                      <p>
+                                        {p.assets
+                                          ? `${formatRawTokenAmount(p.assets, decimals, display)} ${p.assetSymbol}`
+                                          : '—'}
+                                      </p>
+                                      <p className="text-muted-foreground">
+                                        {p.assetsUsd != null
+                                          ? formatFullUSD(p.assetsUsd)
+                                          : '—'}
+                                      </p>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+
+          <Pagination
+            page={safeUserPage}
+            totalPages={userTotalPages}
+            total={users.length}
+            pageSize={PAGE_SIZE}
+            onPage={setUserPage}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+
 export function ProtocolStatsDetail({
   selected,
   stats,
@@ -350,6 +574,7 @@ export function ProtocolStatsDetail({
   const titles: Record<ProtocolStatKey, string> = {
     tvl: 'TVL detail',
     fees: 'Fees detail',
+    users: 'Users detail',
     vaults: 'Active vaults',
   };
 
@@ -362,6 +587,7 @@ export function ProtocolStatsDetail({
         {selected === 'tvl' && stats && <TvlDetail stats={stats} />}
         {selected === 'fees' && stats && <FeesDetail stats={stats} />}
         {selected === 'vaults' && stats && <VaultsDetail stats={stats} />}
+        {selected === 'users' && <UsersDetail />}
         {(selected === 'tvl' || selected === 'fees' || selected === 'vaults') &&
           !stats && <Skeleton className="h-24 w-full" />}
       </CardContent>
