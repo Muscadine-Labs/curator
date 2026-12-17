@@ -7,3 +7,4 @@ Running task list for agents and humans. Work **Today** top-to-bottom unless dir
 - **Watch Morpho `inception` sampling.** It turns monthly for older history (2024 vaults and markets are already monthly). The treasury statement, vault history and Allocation history assume daily points. Check point spacing on mvUSDC V1 and the V2 vaults now and then; see `docs/morpho-rest-migration.md` (History sampling).
 
 - **Migrate Morpho GraphQL → REST before Jan 31, 2027** (GraphQL shuts down then; production still reads it until the REST PR merges). Done on its branch; endpoint map and gaps (vault txs, allocation moves, USD history; holders, market activity and bad debt came back on new REST routes 2026-12-17): `docs/morpho-rest-migration.md`.
+- Also on the vault pages, next to the Basescan and Morpho links, link each vault's Morpho Curator page, such as https://curator.morpho.org/vaults/8453/0x… (`morphoCuratorVaultHref` in `lib/morpho/morpho-app-links.ts` already builds it).
