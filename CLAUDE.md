@@ -1541,13 +1541,14 @@ Ranges in `package.json` match the installed versions. Do not take these majors:
   `lodash`, `hono`, `socket.io-parser`, `decode-uri-component`, `qr`) were removed.
 - **TypeScript 6** — installed `typescript-eslint` peers `typescript >=4.8.4 <6.1.0`;
   stay on `typescript@^6.0.3` (not 7).
-- **ox 0.14 / Vitest 5** — `ox@0.14.67` (exact: the version viem 2.58.10 depends on; bump both together — `viem` is pinned exact too, so `npm update` cannot pull a viem that needs a newer ox), `vitest@^5.1.2`, with `vite@^8.4.0` because Vitest 5 imports Vite directly. ox 1 stays off.
+- **ox 0.16 / Vitest 5** — `ox@0.16.7` (exact: the version viem 2.58.14 depends on; bump both together — `viem` is pinned exact too, so `npm update` cannot pull a viem that needs a newer ox), `vitest@^5.1.2`, with `vite@^8.4.0` because Vitest 5 imports Vite directly. ox 1 stays off.
 - **`sharp` override** — `>=0.35.6`, at or above Next’s optional `sharp@^0.35.4`
   (libvips CVEs, GHSA-f88m-g3jw-g9cj).
 - **`overrides` keep only entries that change the tree** (checked 2026-11-29 by resolving
   fresh without overrides): `ox` (`$ox`; older ox copies otherwise), `valtio`, `sharp`,
-  `use-sync-external-store` (wagmi pins 1.4.0), `ws`, `zod` 4.6.7, `postcss`, and the
-  `@reown/appkit-utils` SDK dedupe. Removed as redundant (the fresh tree is identical):
+  `use-sync-external-store` (wagmi pins 1.4.0), `ws`, `zod` 4.6.7, `postcss`, `semver@^7`
+  → 7.8.6 (AppKit and safe-deployments pin 7.7.2, GHSA-rfgr-cjwv-66j6; added 2026-12-17),
+  and the `@reown/appkit-utils` SDK dedupe. Removed as redundant (the fresh tree is identical):
   `wagmi` / `@wagmi/*`, `h3`, `axios`, `follow-redirects`, `source-map-js`, `defu`,
   `flatted`, `js-yaml`, `nanoid`, `browserslist`, `brace-expansion@1` / `@5`, the
   `picomatch` pins and the `typescript-estree` `minimatch` pin. Before changing one,
