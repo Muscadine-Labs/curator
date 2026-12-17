@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-09 — Checked migration docs against Morpho's GraphQL migration guide
+
+- APY history: confirmed trailing-average windows per `lookback` (`seven_days` hourly but 1-day averages; `ninety_days` 30-day), so the market Rates chart stays realized.
+- New finding: `inception` sampling is by age; 2024 history is monthly. Documented the risk to the treasury statement and history charts (`docs/morpho-rest-migration.md`, TODO).
+
 ## 2026-12-08 — Pending calldata from REST parameters; oracle price fallback; rewards removed
 
 - Pending changes: calldata rebuilt from `/pending-governance-actions` `action_type` + `parameters` (`encodePendingAction` in `vault-v2-pending-decode.ts`), no receipt read for decoded rows; `unknown` rows still read the submit receipt. Byte-for-byte test against 12 real Base pending actions (`fixtures-pending-governance.json`). `executableAt` multicall kept.

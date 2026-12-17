@@ -839,7 +839,8 @@ treasury statement is not fetched on a default page load.
 1. Morpho REST: the treasury's V1 and V2 positions (`/users/{u}/positions`), each
    position's daily `/position/history?lookback=inception` (`shares` + `assets` at
    00:00 UTC; the off-grid "now" point dropped), USD = assets × that day's DefiLlama
-   price. No RPC, ABI, or Alchemy. Capital inflows come from each vault's REST
+   price (daily today; Morpho turns `inception` monthly for older history,
+   which would break same-day inflow matching: see `docs/morpho-rest-migration.md`). No RPC, ABI, or Alchemy. Capital inflows come from each vault's REST
    `/position/activity` (deposit / withdraw rows carry no sender, so
    `isSelfDeposit` is unknown; deposits still count as capital).
 2. For each vault position, sort the DAY series. Income on day *t* =
