@@ -171,7 +171,7 @@ export default function Home() {
             />
             <KpiCard
               title="Users"
-              value={stats?.users || 0}
+              value={stats?.users ?? null}
               isLoading={isLoading}
               format="number"
               compact

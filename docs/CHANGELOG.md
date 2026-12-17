@@ -4,12 +4,98 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-17 — Review fixes on the REST restore
+
+- Collateral at risk is `unavailable` (not a $0 curve, and not cached) when the oracle or collateral price read fails (`market-activity.server.ts`).
+- A liquidation feed past the 60-page scan cap is held 6h before the next full scan, not 5s (`market-liquidations.server.ts`, test added).
+
+## 2026-12-17 — Dependency bumps; new Morpho REST routes restore holders, market activity and bad debt
+
+- Deps: next / eslint-config-next 16.5.3, viem 2.58.14 with ox 0.16.7, react-query 5.108.8, lucide-react 1.94, radix tabs 1.2.5, tw-animate-css 1.5, types, vite 8.4.4; `semver@^7` override → 7.8.6 (GHSA-rfgr-cjwv-66j6); `npm audit` clean. ESLint 10 / TypeScript 7 still blocked by plugin peers.
+- Re-checked the OpenAPI spec. New public routes used: vault `/positions` → vault **Holders**, dashboard **Users** KPI + Top holders (`vault-holders.server.ts`, `protocol-users.server.ts`); market `/supply-positions`, `/borrow-positions`, `/transactions?type=liquidate` → Suppliers, Borrowers (health at Morpho's indexed oracle price), Collateral at risk, Recent liquidations, all without an API key.
+- Realized bad debt is back: Σ `bad_debt_assets` over each market's liquidations (`market-liquidations.server.ts`, incremental per market), on the risk tab and the Blue detail; the "bad debt > $1 ⇒ F" override fires again.
+- Vault `listed` from membership in `/v0/vaults-v2`. Docs: `docs/morpho-rest-migration.md` §3–5.
+
+## 2026-12-09 — Checked migration docs against Morpho's GraphQL migration guide
+
+- APY history: confirmed trailing-average windows per `lookback` (`seven_days` hourly but 1-day averages; `ninety_days` 30-day), so the market Rates chart stays realized.
+- New finding: `inception` sampling is by age; 2024 history is monthly. Documented the risk to the treasury statement and history charts (`docs/morpho-rest-migration.md`, TODO).
+
+## 2026-12-08 — Pending calldata from REST parameters; oracle price fallback; rewards removed
+
+- Pending changes: calldata rebuilt from `/pending-governance-actions` `action_type` + `parameters` (`encodePendingAction` in `vault-v2-pending-decode.ts`), no receipt read for decoded rows; `unknown` rows still read the submit receipt. Byte-for-byte test against 12 real Base pending actions (`fixtures-pending-governance.json`). `executableAt` multicall kept.
+- Oracle panel: when the on-chain `price()` read fails, REST `/v0/oracles/{o}/state` supplies Morpho's indexed price (`tryGetRestOraclePrice`, `priceSource: 'morpho'`, the panel warns).
+- Market Rates chart stays on realized APY from `state/history`: REST market `apy/history` is a trailing average (lagged up to 1 pp).
+- Removed rewards fields (`rewards`, `netApyWithoutRewards`, `marketRewards`) and rewards doc rows: Muscadine vaults do not raise APY with rewards.
+
+## 2026-12-08 — Review fixes carried over from CodeRabbit on app#159
+
+- `rest-client.ts`: a body that fails after 200 headers is a transport failure (retried, can serve the last good response), not a "no data" error.
+- `marketRates`: a missing `rate_at_target_per_second_wad` returns `null` (unknown, falls back to the 6h average) instead of `Number(null)` = a 0% market.
+- `loadMarketDetails` tags `apySource` (`instant` | `average`); a vault's instant APY (`instantGrossApy`) uses only instant market rates and otherwise falls back to Morpho's vault 6h average.
+
+## 2026-12-08 — Dependency patch bumps; GraphQL shutdown moved to 2027-01-31
+
+- Patch bumps: next / eslint-config-next 16.5.1, wagmi 3.7.12 (@wagmi/core 3.6.10, @wagmi/connectors 8.2.5), viem 2.58.10 (still ox 0.14.67), react-query 5.108.7, recharts 3.11.3, vite 8.4.2, protocol-kit 8.0.13, lucide-react 1.89, radix slot/tabs, tailwind-merge, fake-indexeddb. Lint, tsc, 407 tests and build pass.
+- Morpho now shuts GraphQL down on **2027-01-31** (GraphQL `removalAt` warnings and the API changelog); docs updated.
+- Re-checked every REST route curator reads against the live API and OpenAPI spec: all 200, none deprecated. ESLint 10 and TypeScript 7 stay blocked (eslint-config-next 16.5.1 peers).
+
+## 2026-11-29 — Codex round 5: global REST limit; market index fails instead of shrinking
+
+- `rest-client.ts` caps Morpho REST requests in flight at 10 for the whole process (a slot is held only while a fetch is open), so concurrent vault snapshots, routes and per-call pools cannot add up past the request budget. Test in `rest-client.test.ts`.
+- `fetchMuscadineMarketIndex`: a failed vault snapshot fails the index (not cached) instead of silently dropping that vault's markets from the browser list; only a 404 is skipped.
+
+## 2026-11-29 — Supply APY matches Morpho's blue-sdk
+
+- Supply APY is now `rateToApy(borrowRate × utilization × (1 − fee))` (blue-sdk `Market.getSupplyApy`), in `marketRates` and the IRM curve. It was the compounded borrow APY × utilization × (1 − fee), which overstates supplier yield (20% borrow APY, 90% utilization, 10% fee: 16.2% vs 15.91%). Codex flagged this twice; the first decline was wrong.
+
+## 2026-11-29 — Codex round 4: no truncated vault list; bounded browser prices
+
+- `/api/vaults`: a failed vault snapshot read fails the list (error, not cached) instead of silently dropping the row; only a vault Morpho does not index (404) is left out.
+- `loadPrices` (markets browser) runs price reads through the bounded worker pool.
+
+## 2026-11-29 — Codex round 3: no spot price for past days, no synthetic TVL points
+
+- Vault history and protocol TVL: a past day with no DefiLlama price has no USD point (only the last 24h use spot); protocol stats report unpriced days in `warning` (uncached) instead of valuing them at today's price.
+- Protocol stats: removed the flat 30-day placeholder trend (no Morpho history → empty chart) and the synthetic T−30d point added to single-point vault lines.
+- `loadRiskPositions` runs collateral / price reads through the bounded worker pool.
+
+## 2026-11-29 — No static fallbacks; second Codex round on the REST PR
+
+- `tryGetRestTokenPriceUsd` returns null only when Morpho has no price (404); an outage throws instead of valuing anything with a missing price.
+- A failed collateral token read fails the market (`loadMarketDetails`) instead of guessing 18 decimals; collateral USD is unknown (never a guessed scale) everywhere it is computed.
+- Treasury statement: a vault with no asset decimals throws (was 18); days with a balance but no DefiLlama price are counted and the statement carries a warning (uncached) instead of reading as $0 income.
+- Vault instant APY is unknown (Morpho's 6h average is used) when the vault funds a child vault through a Vault V2 adapter, instead of counting that money at 0%.
+- Cap enrichment (`enrichMarketCapParams`) runs market, price and collateral reads through the bounded worker pool (`mapWithConcurrency`, 10 at a time).
+
+## 2026-11-29 — Codex review fixes on the REST PR
+
+- `marketRates`: a market with nothing borrowed now reports the curve's borrow rate at 0% utilization (was 0%); supply APY stays 0. Supply APY formula: see the blue-sdk entry above (this was wrong). Tests in `rest-data.test.ts`.
+- Allocation history: each adapter cap is carried forward before summing a market, so staggered samples from two adapters on one market no longer look like a deallocation.
+
+## 2026-11-29 — REST gap register
+
+- `docs/morpho-rest-migration.md` §5: every GraphQL field REST lacks, what used it, what REST has, whether a cheap on-chain read could fill it (none can), the decision, and the route to watch for. Old §5 notes are now §6.
+
+## 2026-11-29 — Allocation history chart from REST caps/history; positions/health is private
+
+- Allocation tab: **Allocation history** chart (`AllocationHistoryChart`, `GET /api/vaults/[id]/allocation-history`, `lib/morpho/vault-v2-caps-history.ts` + test). One REST `caps/history` read per vault; stacked live position per market. The allocate / deallocate list stays dropped (no REST route).
+- Docs: `/positions/health` (borrowers, collateral at risk) and `/blue/markets/{m}/vaults` are on Morpho's private host; setting `MORPHO_API_KEY` turns borrowers and collateral at risk on with no code change.
+
 ## 2026-11-29 — Dependency patch bumps, repo 1.6.11
 
 - `viem` 2.58.8 (still on ox 0.14.67), `recharts` 3.11.2, `lucide-react` 1.83.0, `@safe-global/protocol-kit` 8.0.12, `vite` 8.4.0, `@types/node` 26.6.11, `postcss` override `>=8.5.34`.
 - Held back on purpose: ESLint 10 / `@eslint/js` 10, TypeScript 7, ox 1 (same reasons as 1.6.10).
 - Repo version `1.6.10` → `1.6.11`.
 - `overrides` trimmed to entries that change the tree (fresh resolution compared with and without each): wagmi / `@wagmi/*` and the redundant Dependabot / picomatch pins removed; `sharp` 0.35.6 and `ws` 8.23.1.
+
+## 2026-11-25 — Off Morpho GraphQL: every read is REST
+
+- New REST layer: `rest-client.ts` (cache, retries, stale-on-rate-limit), `rest-data.ts`, `rest-markets.ts`, `rest-vault.server.ts` (one 30s snapshot per vault shared by list, detail, governance, risk, markets), `lib/defillama/historical-prices.ts` (historical USD).
+- Converted: vault list / detail / governance / risk / history, protocol stats, token metadata and prices, cap enrichment, markets browser and detail, market activity, Midnight price history, treasury statement and transfers, bots. `graphql-client.ts`, `batch-vault-graphql.ts`, GraphQL constants and the `graphql` / `graphql-request` dependencies are gone.
+- Computed where REST has no field: instant vault / market APY (Adaptive Curve IRM), realized history APY from share prices, market collateral from `state/history`.
+- Dropped until Morpho REST adds them (no paid RPC or indexer): holders, vault and protocol transaction tables, the dashboard Users KPI, market liquidations, full supplier list, bad debt, Morpho warnings, oracle creation date. Borrowers and collateral at risk return when `/positions/health` ships.
+- Checked against the GraphQL branch on all six vaults: list, detail, governance and risk inputs identical; risk scores within 0.2; treasury revenue to the cent; protocol TVL history identical. Details and restore steps: `docs/morpho-rest-migration.md`.
 
 ## 2026-11-25 — Dependency patch bumps, repo 1.6.10
 

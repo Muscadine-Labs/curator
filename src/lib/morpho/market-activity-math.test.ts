@@ -7,7 +7,7 @@ import {
   rawAmountString,
   shareOf,
 } from '@/lib/morpho/market-activity-math';
-import { mapMarketActivity } from '@/lib/morpho/market-activity.server';
+import { irmCurveFromRateAtTarget, mergeSuppliers, positionLtv } from '@/lib/morpho/market-activity.server';
 
 describe('rawAmountString', () => {
   it('keeps integer strings and safe numbers', () => {
@@ -60,142 +60,6 @@ describe('IRM helpers', () => {
   });
 });
 
-describe('mapMarketActivity', () => {
-  const MARKET = '0xabc';
-  it('resolves V1 allocation by market id and V2 allocation through adapters', () => {
-    const out = mapMarketActivity(
-      {
-        market: {
-          state: { borrowAssetsUsd: 200 },
-          supplyingVaults: [
-            {
-              address: '0xv1',
-              name: 'V1 Vault',
-              state: {
-                allocation: [
-                  { market: { marketId: '0xother' }, supplyAssets: 1, supplyAssetsUsd: 1 },
-                  { market: { marketId: '0xABC' }, supplyAssets: '500', supplyAssetsUsd: 5 },
-                ],
-              },
-            },
-          ],
-          supplyingVaultV2s: [
-            {
-              address: '0xv2',
-              name: 'V2 Vault',
-              adapters: { items: [{ address: '0xAdapter' }] },
-            },
-            {
-              address: '0xv2b',
-              name: 'Small V2',
-              adapters: { items: [{ address: '0xnotsupplier' }] },
-            },
-          ],
-        },
-        suppliers: {
-          items: [{ user: { address: '0xadapter' }, state: { supplyAssets: 700, supplyAssetsUsd: 7 } }],
-        },
-        borrowers: {
-          pageInfo: { countTotal: 2 },
-          items: [
-            {
-              healthFactor: 1.2,
-              priceVariationToLiquidationPrice: -0.1,
-              user: { address: '0xb1' },
-              state: { collateral: 1, collateralUsd: 300, borrowAssets: 2, borrowAssetsUsd: 150 },
-            },
-          ],
-        },
-      },
-      MARKET
-    );
-    // Largest first; 'Small V2' lists the market but supplies nothing, so it is
-    // not a supplier row.
-    expect(out.suppliers.map((s) => [s.address, s.vaultName, s.vaultAddress, s.supplyAssets])).toEqual([
-      ['0xadapter', 'V2 Vault', '0xv2', '700'],
-      ['0xv1', 'V1 Vault', '0xv1', '500'],
-    ]);
-    expect(out.borrowerCount).toBe(2);
-    expect(out.collateralAtRiskBorrowUsd).toBe(150);
-    expect(out.collateralAtRisk.find((p) => Math.abs(p.priceChange + 0.1) < 1e-9)?.collateralUsd).toBe(300);
-  });
-
-  it('sums every adapter of a V2 vault into one row at the largest adapter', () => {
-    const out = mapMarketActivity(
-      {
-        market: {
-          supplyingVaultV2s: [
-            {
-              address: '0xv2',
-              name: 'V2 Vault',
-              adapters: { items: [{ address: '0xsmall' }, { address: '0xbig' }] },
-            },
-          ],
-        },
-        suppliers: {
-          items: [
-            { user: { address: '0xsmall' }, state: { supplyAssets: 100, supplyAssetsUsd: 1 } },
-            { user: { address: '0xother' }, state: { supplyAssets: 50, supplyAssetsUsd: 0.5 } },
-            { user: { address: '0xbig' }, state: { supplyAssets: 400, supplyAssetsUsd: 4 } },
-          ],
-        },
-      },
-      '0xabc'
-    );
-    expect(out.suppliers.map((s) => [s.address, s.vaultName, s.supplyAssets])).toEqual([
-      ['0xbig', 'V2 Vault', '500'],
-      ['0xother', null, '50'],
-    ]);
-    expect(out.suppliers[0].supplyAssetsUsd).toBe(5);
-  });
-
-  it('names a configured vault that Morpho omitted from supplyingVaultV2s', () => {
-    const out = mapMarketActivity(
-      {
-        market: { supplyingVaultV2s: [] },
-        suppliers: { items: [] },
-        configuredVaults: {
-          items: [
-            {
-              address: '0xmusc',
-              name: 'Muscadine USDC',
-              adapters: {
-                items: [
-                  {
-                    address: '0xmuscAdapter',
-                    positions: {
-                      items: [
-                        {
-                          market: { marketId: '0xABC' },
-                          state: { supplyAssets: '900', supplyAssetsUsd: 9 },
-                        },
-                        {
-                          market: { marketId: '0xother' },
-                          state: { supplyAssets: '1', supplyAssetsUsd: 1 },
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      },
-      '0xabc'
-    );
-    expect(out.suppliers).toEqual([
-      {
-        address: '0xmuscAdapter',
-        supplyAssets: '900',
-        supplyAssetsUsd: 9,
-        vaultAddress: '0xmusc',
-        vaultName: 'Muscadine USDC',
-      },
-    ]);
-  });
-});
-
 describe('collateralAtRiskFromMorpho', () => {
   it('maps price ratios to price changes, 0% first', () => {
     const out = collateralAtRiskFromMorpho([
@@ -206,5 +70,51 @@ describe('collateralAtRiskFromMorpho', () => {
     expect(out.map((p) => p.priceChange)).toEqual([0, -0.1, -0.5]);
     expect(out.map((p) => p.collateralUsd)).toEqual([0, 45, 0]);
     expect(out[1].positions).toBeNull();
+  });
+});
+
+describe('irmCurveFromRateAtTarget', () => {
+  it('samples 0–100% utilization; at 90% borrow APY is the rate at target', () => {
+    const rateAtTarget = String(Math.round((Math.log(1.04) / 31_536_000) * 1e18));
+    const curve = irmCurveFromRateAtTarget(rateAtTarget, 0);
+    expect(curve).toHaveLength(101);
+    expect(curve[90]!.borrowApy).toBeCloseTo(0.04, 4);
+    // blue-sdk getSupplyApy: compound borrow rate × utilization.
+    expect(curve[90]!.supplyApy).toBeCloseTo(Math.pow(1.04, 0.9) - 1, 6);
+    expect(curve[100]!.borrowApy).toBeGreaterThan(curve[90]!.borrowApy);
+    expect(curve[0]!.supplyApy).toBe(0);
+  });
+});
+
+describe('positionLtv', () => {
+  it('is borrowed × 1e36 / (collateral × oracle price)', () => {
+    // 1 cbBTC (8 dp) at 100,000 USDC (6 dp): price = 1e5 × 1e36 × 1e6 / 1e8.
+    const price = BigInt(100_000) * BigInt(10) ** BigInt(34);
+    expect(positionLtv(BigInt(50_000_000_000), BigInt(100_000_000), price)).toBeCloseTo(0.5, 12);
+  });
+  it('is null with no collateral value', () => {
+    expect(positionLtv(BigInt(1), BigInt(0), BigInt(1))).toBeNull();
+  });
+});
+
+describe('mergeSuppliers', () => {
+  const usd = (raw: bigint) => Number(raw);
+  it('names Muscadine adapters, adds Muscadine vaults outside the page, sorts largest first', () => {
+    const rows = mergeSuppliers(
+      [
+        { address: '0xBig', supplyAssets: BigInt(1000) },
+        { address: '0xadapterA', supplyAssets: BigInt(500) },
+      ],
+      [
+        { address: '0xAdapterA', supplyAssets: '500', supplyAssetsUsd: 500, vaultAddress: '0xvA', vaultName: 'Vault A' },
+        { address: '0xAdapterB', supplyAssets: '700', supplyAssetsUsd: 700, vaultAddress: '0xvB', vaultName: 'Vault B' },
+      ],
+      usd
+    );
+    expect(rows.map((r) => [r.address, r.vaultName])).toEqual([
+      ['0xBig', null],
+      ['0xAdapterB', 'Vault B'],
+      ['0xadapterA', 'Vault A'],
+    ]);
   });
 });

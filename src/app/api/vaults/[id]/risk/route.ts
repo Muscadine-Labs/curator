@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gql } from 'graphql-request';
 import { getAddress, isAddress } from 'viem';
-import { morphoGraphQLClient } from '@/lib/morpho/graphql-client';
+import { loadRestVaultSnapshot, loadRiskPositions, type RestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
+import { MorphoRestError } from '@/lib/morpho/rest-client';
 import { getVaultByAddress } from '@/lib/config/vaults';
 import { handleApiError, AppError } from '@/lib/utils/error-handler';
 import { createRateLimitMiddleware, RATE_LIMIT_REQUESTS_PER_MINUTE, MINUTE_MS } from '@/lib/utils/rate-limit';
-import { BASE_CHAIN_ID, VAULT_V2_GRAPHQL_ADAPTER_LIMIT, VAULT_V2_GRAPHQL_CAPS_LIMIT, VAULT_V2_GRAPHQL_POSITION_LIMIT } from '@/lib/constants';
+import { BASE_CHAIN_ID } from '@/lib/constants';
 import {
   asBlueMarketData,
   type BlueMarketData,
@@ -17,6 +17,7 @@ import { enrichMarketCapParams } from '@/lib/morpho/fetch-markets-by-id';
 import { overlayV2OnChainAllocations } from '@/lib/morpho/overlay-v2-onchain-caps';
 import { mergeApiOnChainVaultHeaders } from '@/lib/api/response-cache';
 import { logger } from '@/lib/utils/logger';
+import { loadRealizedBadDebtAmount, type RealizedBadDebt } from '@/lib/morpho/market-liquidations.server';
 import { marketKeyFromGraphQL } from '@/lib/morpho/morpho-app-links';
 import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
 import {
@@ -133,118 +134,6 @@ export type V2VaultRiskResponse = {
   adapters: V2AdapterRiskData[];
 };
 
-const ADAPTER_LIMIT = VAULT_V2_GRAPHQL_ADAPTER_LIMIT;
-const POSITION_LIMIT = VAULT_V2_GRAPHQL_POSITION_LIMIT;
-const CAPS_LIMIT = VAULT_V2_GRAPHQL_CAPS_LIMIT;
-
-// Risk query market.state: do not add sizeUsd / totalLiquidityUsd / supplyAssets (Morpho complexity).
-const VAULT_V2_RISK_QUERY = gql`
-  query VaultV2Risk($address: String!, $chainId: Int!, $adapterLimit: Int!, $positionLimit: Int!, $capLimit: Int!) {
-    vault: vaultV2ByAddress(address: $address, chainId: $chainId) {
-      address
-      totalAssetsUsd
-      idleAssets
-      idleAssetsUsd
-      liquidityUsd
-      asset { symbol decimals }
-      adapters(first: $adapterLimit) {
-        items {
-          __typename
-          address
-          ... on MorphoMarketV1Adapter {
-            assets
-            assetsUsd
-            type
-            positions(first: $positionLimit) {
-              items {
-                state {
-                  supplyAssets
-                  supplyAssetsUsd
-                }
-                market {
-                  marketId
-                  loanAsset { symbol decimals address }
-                  collateralAsset { symbol decimals address }
-                  oracle {
-                    address
-                    data {
-                      ... on MorphoChainlinkOracleV2Data {
-                        baseFeedOne { address }
-                      }
-                      ... on MorphoChainlinkOracleData {
-                        baseFeedOne { address }
-                      }
-                    }
-                  }
-                  irmAddress
-                  lltv
-                  realizedBadDebt { usd }
-                  state {
-                    supplyAssetsUsd
-                    borrowAssetsUsd
-                    collateralAssetsUsd
-                    liquidityAssets
-                    liquidityAssetsUsd
-                    utilization
-                    supplyApy
-                    borrowApy
-                  }
-                }
-              }
-            }
-          }
-          ... on MorphoVaultV2Adapter {
-            assets
-            assetsUsd
-            type
-            innerVault {
-              address
-              name
-              symbol
-              avgNetApy
-              netApy
-              liquidity
-              liquidityUsd
-            }
-          }
-        }
-      }
-      caps(first: $capLimit) {
-        items {
-          type
-          absoluteCap
-          relativeCap
-          allocation
-          data {
-            __typename
-            ... on AdapterCapData {
-              adapterAddress
-            }
-            ... on MarketV1CapData {
-              adapterAddress
-              market {
-                marketId
-                loanAsset { address symbol decimals }
-                collateralAsset { address symbol decimals }
-                oracle { address }
-                irmAddress
-                lltv
-                state {
-                  supplyApy
-                  borrowApy
-                  utilization
-                  liquidityAssets
-                  liquidityAssetsUsd
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-`;
-
 async function buildMarketRisk(
   market: BlueMarketData,
   supplyUsd: number | null | undefined,
@@ -356,10 +245,32 @@ function marketCapsForAdapter(adapterAddress: string, caps: CapInfo[]): CapInfo[
   );
 }
 
+/** Per-market realized bad debt (lowercase market id → amount; absent = unknown). */
+type BadDebtByMarket = ReadonlyMap<string, RealizedBadDebt>;
+
+/** A cold liquidation scan of a busy market keeps going after this; a later refresh gets it. */
+const BAD_DEBT_BUDGET_MS = 6_000;
+
+async function loadBadDebtByMarket(
+  chainId: number,
+  markets: ReadonlyArray<{ marketId: string; loanAsset: { address: string; decimals: number } }>
+): Promise<BadDebtByMarket> {
+  const unique = new Map(markets.map((m) => [m.marketId.toLowerCase(), m]));
+  const out = new Map<string, RealizedBadDebt>();
+  await Promise.all(
+    [...unique].map(async ([id, m]) => {
+      const amount = await loadRealizedBadDebtAmount(chainId, m, BAD_DEBT_BUDGET_MS).catch(() => null);
+      if (amount) out.set(id, amount);
+    })
+  );
+  return out;
+}
+
 async function buildBlueAdapterMarketRisks(
   adapter: GraphAdapter,
   positions: NonNullable<GraphAdapter['positions']>['items'],
-  caps: CapInfo[]
+  caps: CapInfo[],
+  badDebt: BadDebtByMarket
 ): Promise<V2MarketRiskData[]> {
   const adapterAddress = adapter.address;
   const adapterCaps = marketCapsForAdapter(adapterAddress, caps);
@@ -410,6 +321,8 @@ async function buildBlueAdapterMarketRisks(
     }
 
     if (!market) continue;
+    const debt = badDebt.get(key);
+    if (debt) market = { ...market, realizedBadDebt: { usd: debt.usd } };
 
     const capFields = cap
       ? { absoluteCap: cap.absoluteCap, relativeCap: cap.relativeCap }
@@ -427,7 +340,8 @@ async function buildBlueAdapterMarketRisks(
 async function computeAdapterRisk(
   adapter: GraphAdapter,
   chainId: number,
-  caps: CapInfo[]
+  caps: CapInfo[],
+  badDebt: BadDebtByMarket
 ): Promise<V2AdapterRiskData | null> {
   if (adapter.__typename === 'MetaMorphoAdapter') {
     return null;
@@ -464,7 +378,7 @@ async function computeAdapterRisk(
 
   if (adapter.__typename === 'MorphoMarketV1Adapter') {
     const positions = adapter.positions?.items?.filter(Boolean) ?? [];
-    const marketRisks = await buildBlueAdapterMarketRisks(adapter, positions, caps);
+    const marketRisks = await buildBlueAdapterMarketRisks(adapter, positions, caps, badDebt);
     const { weightedScore, grade } = computeWeightedRisk(marketRisks);
 
     return {
@@ -554,16 +468,44 @@ export async function GET(
       throw new AppError('Vault not found in configuration', 404, 'VAULT_NOT_FOUND');
     }
 
-    const data = await morphoGraphQLClient.request<GraphVaultResponse>(
-      VAULT_V2_RISK_QUERY,
-      {
-        address,
-        chainId: cfg.chainId ?? BASE_CHAIN_ID,
-        adapterLimit: ADAPTER_LIMIT,
-        positionLimit: POSITION_LIMIT,
-        capLimit: CAPS_LIMIT,
+    // Morpho REST (the vault snapshot is shared with the detail and governance routes).
+    let snap: RestVaultSnapshot;
+    try {
+      snap = await loadRestVaultSnapshot(cfg.chainId ?? BASE_CHAIN_ID, address);
+    } catch (error) {
+      if (error instanceof MorphoRestError && error.status === 404) {
+        throw new AppError('Vault not found in Morpho API', 404, 'VAULT_NOT_FOUND');
       }
-    );
+      throw error;
+    }
+    const positionsByAdapter = await loadRiskPositions(snap);
+    const data: GraphVaultResponse = {
+      vault: {
+        address: snap.address,
+        totalAssetsUsd: snap.totalAssetsUsd,
+        idleAssets: snap.idleAssets,
+        idleAssetsUsd: snap.idleAssetsUsd,
+        liquidityUsd: snap.liquidityUsd,
+        asset: { symbol: snap.vault.asset.symbol ?? undefined, decimals: snap.vault.asset.decimals },
+        adapters: {
+          items: snap.adapters.map((a) => ({
+            __typename: a.__typename,
+            address: a.address,
+            assetsUsd: a.assetsUsd,
+            assets: a.assets,
+            type: (a.__typename === 'MorphoMarketV1Adapter' || a.__typename === 'MorphoVaultV2Adapter'
+              ? a.__typename
+              : 'Unknown') as AdapterType,
+            innerVault: a.innerVault,
+            positions:
+              a.__typename === 'MorphoMarketV1Adapter'
+                ? { items: (positionsByAdapter.get(a.address.toLowerCase()) ?? []) as unknown as NonNullable<GraphAdapter['positions']>['items'] }
+                : null,
+          })),
+        },
+        caps: { items: snap.caps },
+      },
+    };
 
     if (!data.vault) {
       throw new AppError('Vault not found in Morpho API', 404, 'VAULT_NOT_FOUND');
@@ -577,9 +519,23 @@ export async function GET(
 
     const adapters = data.vault.adapters?.items?.filter((a): a is GraphAdapter => Boolean(a)) ?? [];
 
+    // Realized bad debt from Morpho REST liquidations (every market the risk tab scores).
+    const badDebt = await loadBadDebtByMarket(cfg.chainId ?? BASE_CHAIN_ID, [
+      ...[...snap.markets.values()].map((m) => ({
+        marketId: m.marketId,
+        loanAsset: { address: m.market.loan_token, decimals: m.loanToken.decimals },
+      })),
+      ...caps.flatMap((c) =>
+        // Unknown loan decimals would misprice the debt: those markets stay unknown.
+        c.marketKey && c.marketParams?.loanAsset?.address && c.marketParams.loanAsset.decimals != null
+          ? [{ marketId: c.marketKey, loanAsset: { address: c.marketParams.loanAsset.address, decimals: c.marketParams.loanAsset.decimals } }]
+          : []
+      ),
+    ]);
+
     const adapterRisks = (
       await Promise.all(
-        adapters.map((adapter) => computeAdapterRisk(adapter, cfg.chainId, caps))
+        adapters.map((adapter) => computeAdapterRisk(adapter, cfg.chainId, caps, badDebt))
       )
     ).filter((a): a is V2AdapterRiskData => a !== null);
 
