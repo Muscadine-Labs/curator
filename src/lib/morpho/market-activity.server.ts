@@ -16,7 +16,7 @@ import {
   tryGetRestTokenPriceUsd,
   wadToFraction,
 } from '@/lib/morpho/rest-data';
-import { loadRestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
+import { loadRestVaultSnapshot, marketSupplyByAdapter } from '@/lib/morpho/rest-vault.server';
 import { collateralAtRiskCurve, isCollateralAtRiskKnown, type CollateralAtRiskPoint } from '@/lib/morpho/market-activity-math';
 
 /**
@@ -251,9 +251,8 @@ async function loadSupplyPage(chainId: number, marketId: string) {
   };
 }
 
-/** Muscadine vaults supplying this market (from the shared vault snapshots). */
+/** Muscadine vaults supplying this market, one row per adapter (from the shared vault snapshots). */
 async function loadMuscadineSuppliers(chainId: number, marketId: string): Promise<{ rows: MarketSupplierRow[]; failed: boolean }> {
-  const id = marketId.toLowerCase();
   const vaults = getVaultAddressesForProtocolStats().filter((v) => v.chainId === chainId);
   let failed = false;
   const rows = (
@@ -261,30 +260,26 @@ async function loadMuscadineSuppliers(chainId: number, marketId: string): Promis
       vaults.map(async (vault) => {
         try {
           const snap = await loadRestVaultSnapshot(chainId, vault.address);
-          const supplied = snap.suppliedByMarket.get(id) ?? BigInt(0);
-          if (supplied <= BigInt(0)) return null;
-          const adapter = (snap.allocations.allocations ?? []).find((a) =>
-            (a?.caps ?? []).some((c) => c.market_id?.toLowerCase() === id)
-          )?.adapter_address;
-          const row: MarketSupplierRow = {
-            address: adapter ?? snap.address,
-            supplyAssets: supplied.toString(),
-            supplyAssetsUsd: snap.priceUsd === null ? null : rawToNumber(supplied, snap.vault.asset.decimals) * snap.priceUsd,
-            vaultAddress: snap.address,
-            vaultName: snap.vault.name,
-          };
-          return row;
+          return marketSupplyByAdapter(snap.allocations, marketId).map(
+            ({ adapterAddress, supplied }): MarketSupplierRow => ({
+              address: adapterAddress ?? snap.address,
+              supplyAssets: supplied.toString(),
+              supplyAssetsUsd: snap.priceUsd === null ? null : rawToNumber(supplied, snap.vault.asset.decimals) * snap.priceUsd,
+              vaultAddress: snap.address,
+              vaultName: snap.vault.name,
+            })
+          );
         } catch (error) {
           failed = true;
           logger.warn('Vault snapshot failed for market suppliers', {
             vault: vault.address,
             error: error instanceof Error ? error.message : String(error),
           });
-          return null;
+          return [];
         }
       })
     )
-  ).filter((r): r is MarketSupplierRow => r !== null);
+  ).flat();
   rows.sort((a, b) => (b.supplyAssetsUsd ?? 0) - (a.supplyAssetsUsd ?? 0));
   return { rows, failed };
 }

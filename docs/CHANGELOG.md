@@ -4,11 +4,12 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
-## 2026-12-24 — Holder earnings; two Codex review fixes
+## 2026-12-24 — Holder earnings; Codex review fixes
 
 - Vault **Top Holders**: an Earned column for past week / month / year / all time, from Morpho `/position/performance` (`as_of_date`). `loadHolderEarnings`, `holder-earnings.ts`, `GET /api/vaults/[id]/holders/earnings`. A failed read is a dash, a loss stays negative.
 - `rest-vault.server.ts`: a child Vault V2 (`innerVault`) carries `liquidity`, `liquidityUsd` and `avgNetApy` again. Without them Min on the Allocation and Sentinel tabs planned to withdraw the illiquid part too.
 - `market-activity.server.ts`: collateral at risk is unavailable, not $0, when the collateral token's decimals could not be read.
+- Market **Suppliers**: a vault that supplies one market through several adapters gets one row per adapter (`marketSupplyByAdapter`); the total used to land on the first adapter and count twice.
 
 ## 2026-12-24 — Dependency bumps; Morpho REST spec re-check
 

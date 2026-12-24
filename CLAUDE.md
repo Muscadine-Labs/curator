@@ -1096,7 +1096,7 @@ borrow/repay to target = `target × supply − borrow`, IRM curve computed from 
 current rate at target every 1% (`irmCurveFromRateAtTarget`); no rate-at-target
 history in REST), **Suppliers** = the top 100 from public REST `/supply-positions`
 merged with Muscadine vaults (`mergeSuppliers`: a Muscadine adapter row is named after
-its vault, a Muscadine vault outside the page is added). **Borrowers** = the top 1,000
+its vault, one row per adapter (`marketSupplyByAdapter`), a Muscadine vault outside the page is added). **Borrowers** = the top 1,000
 from public `/borrow-positions`; health = LLTV / LTV with LTV =
 `borrowed × 1e36 / (collateral × price)` at Morpho's indexed oracle price
 (`/v0/oracles/{o}/state`, `positionLtv`). **Collateral at risk** is built from those

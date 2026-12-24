@@ -132,6 +132,27 @@ function capSuppliedRaw(cap: RestCap): bigint {
   return live > BigInt(0) ? live : toBigInt(cap.allocated_assets);
 }
 
+/**
+ * A vault's live supply to one market, one entry per adapter: Morpho lists each adapter as its own
+ * supplier, so their balances must not be summed onto one of them. `null` = no adapter reported.
+ */
+export function marketSupplyByAdapter(
+  allocations: RestAllocations,
+  marketId: string
+): Array<{ adapterAddress: string | null; supplied: bigint }> {
+  const id = marketId.toLowerCase();
+  const byAdapter = new Map<string, { adapterAddress: string | null; supplied: bigint }>();
+  for (const cap of allRestCaps(allocations)) {
+    if (cap.cap_type !== 'market_v1' || cap.market_id?.toLowerCase() !== id) continue;
+    const supplied = capSuppliedRaw(cap);
+    if (supplied <= BigInt(0)) continue;
+    const adapterAddress = cap.adapter_address ?? null;
+    const key = adapterAddress?.toLowerCase() ?? '';
+    byAdapter.set(key, { adapterAddress, supplied: (byAdapter.get(key)?.supplied ?? BigInt(0)) + supplied });
+  }
+  return [...byAdapter.values()];
+}
+
 const GRAPH_CAP_TYPE: Record<string, string> = { market_v1: 'MarketV1', collateral: 'Collateral', adapter: 'Adapter' };
 
 function tokenRef(token: RestToken | null, address: string | null) {

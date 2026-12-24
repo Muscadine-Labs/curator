@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearMorphoRestCache } from './rest-client';
-import { loadRestVaultSnapshot } from './rest-vault.server';
+import { loadRestVaultSnapshot, marketSupplyByAdapter } from './rest-vault.server';
 
 const PARENT = '0x1111111111111111111111111111111111111111';
 const CHILD = '0x2222222222222222222222222222222222222222';
@@ -66,5 +66,25 @@ describe('loadRestVaultSnapshot child vault', () => {
       avgNetApy: 0.05,
       liquidity: '40000000',
     });
+  });
+});
+
+describe('marketSupplyByAdapter', () => {
+  it('keeps each adapter of a vault in the same market apart, skipping empty ones', () => {
+    const cap = (market_id: string, expected_supply_assets: string) => ({ cap_type: 'market_v1', market_id, expected_supply_assets });
+    const rows = marketSupplyByAdapter(
+      {
+        allocations: [
+          { adapter_address: '0xA', caps: [cap('0xM', '100'), cap('0xother', '5')] },
+          { adapter_address: '0xB', caps: [cap('0xm', '200')] },
+          { adapter_address: '0xC', caps: [cap('0xm', '0')] },
+        ],
+      },
+      '0xM'
+    );
+    expect(rows).toEqual([
+      { adapterAddress: '0xA', supplied: BigInt(100) },
+      { adapterAddress: '0xB', supplied: BigInt(200) },
+    ]);
   });
 });
