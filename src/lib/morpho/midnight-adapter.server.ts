@@ -95,21 +95,23 @@ export async function loadMidnightAdapterPositions(
   const collaterals = await loadCollaterals(chainId, held.map((h) => h.marketId));
   return held
     .map(({ row, marketId, credit }): MidnightAdapterPosition => {
-      const maturity = Number(row.maturity ?? 0);
+      const maturity = Number(row.maturity);
+      // Without a date a loan cannot be valued or counted against caps: loans are unknown.
+      if (!(maturity > 0)) throw new Error(`Midnight position ${marketId} has no maturity`);
       const apr = typeof row.effective_apr === 'number' && Number.isFinite(row.effective_apr) ? row.effective_apr : null;
       const value = midnightPositionValue(credit, apr, maturity, nowSeconds);
       return {
         marketId,
         maturity,
         creditAssets: credit.toString(),
-        valueAssets: value.toString(),
-        valueUsd: usd(value),
+        valueAssets: value === null ? null : value.toString(),
+        valueUsd: value === null ? null : usd(value),
         apr,
         collaterals: collaterals.get(marketId.toLowerCase()) ?? [],
       };
     })
     .sort((a, b) => {
-      const diff = BigInt(b.valueAssets) - BigInt(a.valueAssets);
+      const diff = BigInt(b.valueAssets ?? b.creditAssets) - BigInt(a.valueAssets ?? a.creditAssets);
       return diff === 0n ? a.maturity - b.maturity : diff > 0n ? 1 : -1;
     });
 }

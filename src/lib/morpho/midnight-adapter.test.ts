@@ -95,7 +95,7 @@ describe('Midnight loan value', () => {
   it("matches the live adapter's real assets", () => {
     const real = BigInt(fixtures.adapter.caps[0]!.real_assets);
     const total = (now: number) =>
-      fixtures.positions.reduce((sum, p) => sum + midnightPositionValue(BigInt(p.credit), p.effective_apr, p.maturity, now), 0n);
+      fixtures.positions.reduce((sum, p) => sum + (midnightPositionValue(BigInt(p.credit), p.effective_apr, p.maturity, now) ?? 0n), 0n);
     // The indexed figure is from a block near the capture: find the time it was right, then check
     // that time is minutes from the capture. Face value would be 19,380 USDC too high.
     const captured = 1_798_133_480;
@@ -103,9 +103,12 @@ describe('Midnight loan value', () => {
     expect(Number(real - total(captured)) / 1e6).toBeLessThan(5);
   });
 
-  it('is worth its full credit from maturity on, and when the rate is unknown', () => {
+  it('is worth its full credit from maturity on; unknown without a rate', () => {
     expect(midnightPositionValue(1_000n, 0.05, 100, 100)).toBe(1_000n);
-    expect(midnightPositionValue(1_000n, null, 1_000, 100)).toBe(1_000n);
+    expect(midnightPositionValue(1_000n, 0, 1_000, 100)).toBe(1_000n);
+    // No rate: unknown before maturity, full credit after it.
+    expect(midnightPositionValue(1_000n, null, 1_000, 100)).toBeNull();
+    expect(midnightPositionValue(1_000n, null, 100, 100)).toBe(1_000n);
     expect(midnightPositionValue(1_050_000_000n, 0.05, 31_536_000, 0)).toBe(1_000_000_000n);
   });
 

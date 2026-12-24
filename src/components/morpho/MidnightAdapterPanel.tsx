@@ -67,7 +67,8 @@ export function MidnightAdapterPanel({
   const positions = adapter.midnight?.positions ?? null;
   const limits = adapter.midnight?.limits ?? null;
   const summary = positions ? summarizeMidnightPositions(positions, now) : null;
-  const amount = (raw: string | null) => formatAllocationTableAmount(BigInt(raw ?? '0'), assetSymbol, assetDecimals);
+  const amount = (raw: string | null | undefined) =>
+    raw ? formatAllocationTableAmount(BigInt(raw), assetSymbol, assetDecimals) : '—';
 
   return (
     <CuratorPanel

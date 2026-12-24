@@ -151,7 +151,8 @@ export type MidnightAdapterPosition = {
   /** What borrowers owe the vault at maturity, raw loan-token units (after pending fees). */
   creditAssets: string;
   /** Value now, the way the adapter reports `realAssets()`: credit discounted to today. */
-  valueAssets: string;
+  /** Null when the rate is unknown: never assumed to be the full credit. */
+  valueAssets: string | null;
   valueUsd: number | null;
   /** Simple yearly rate (fraction) locked in at purchase; null when Morpho has none. */
   apr: number | null;
@@ -181,17 +182,19 @@ const RATE_SCALE = 1_000_000_000_000n;
 /**
  * Value of a loan before maturity: `credit / (1 + rate × time left)`, simple interest, as in the
  * adapter's `realAssets()`. Checked against a live adapter (`midnight-adapter.test.ts`). From
- * maturity on it is worth its full credit. An unknown rate leaves the value at full credit.
+ * maturity on it is worth its full credit. Null when the rate is
+ * unknown before maturity: the discount cannot be worked out.
  */
 export function midnightPositionValue(
   credit: bigint,
   apr: number | null,
   maturity: number,
   nowSeconds: number
-): bigint {
+): bigint | null {
   const left = maturity - nowSeconds;
   if (credit <= 0n) return 0n;
-  if (left <= 0 || apr === null || !Number.isFinite(apr) || apr <= 0) return credit;
+  if (left <= 0 || apr === 0) return credit;
+  if (apr === null || !Number.isFinite(apr) || apr < 0) return null;
   const growth = BigInt(Math.round(((apr * left) / SECONDS_PER_YEAR) * Number(RATE_SCALE)));
   return (credit * RATE_SCALE) / (RATE_SCALE + growth);
 }
@@ -218,12 +221,12 @@ export function summarizeMidnightPositions(
   for (const p of positions) {
     if (p.maturity <= nowSeconds) matured += 1;
     else nextMaturity = nextMaturity === null ? p.maturity : Math.min(nextMaturity, p.maturity);
-    const value = Number(p.valueAssets);
-    if (p.apr === null) rateUnknown = true;
+    // A matured loan no longer earns.
+    const apr = p.maturity > nowSeconds ? p.apr : 0;
+    if (apr === null || p.valueAssets === null) rateUnknown = true;
     else {
-      // A matured loan no longer earns.
-      weighted += (p.maturity > nowSeconds ? p.apr : 0) * value;
-      weight += value;
+      weighted += apr * Number(p.valueAssets);
+      weight += Number(p.valueAssets);
     }
   }
   return {
