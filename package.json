@@ -16,21 +16,21 @@
   "dependencies": {
     "@base-org/account": "2.6.0",
     "@coinbase/wallet-sdk": "4.4.0",
-    "@radix-ui/react-slot": "^1.5.3",
-    "@radix-ui/react-tabs": "^1.2.5",
+    "@radix-ui/react-slot": "^1.5.4",
+    "@radix-ui/react-tabs": "^1.2.6",
     "@reown/appkit": "^2.0.0",
     "@reown/appkit-adapter-wagmi": "^2.0.0",
-    "@safe-global/protocol-kit": "^8.0.13",
-    "@safe-global/types-kit": "^4.0.1",
-    "@tanstack/react-query": "^5.108.8",
-    "@tanstack/react-query-devtools": "^5.108.8",
+    "@safe-global/protocol-kit": "^9.0.0",
+    "@safe-global/types-kit": "^5.0.0",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-query-devtools": "^5.108.9",
     "@wagmi/connectors": "8.2.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "next": "^16.5.3",
-    "ox": "0.16.7",
+    "ox": "0.16.9",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -38,7 +38,7 @@
     "recharts": "^3.11.3",
     "tailwind-merge": "^3.7.3",
     "valtio": "^2.3.2",
-    "viem": "2.58.14",
+    "viem": "2.58.15",
     "wagmi": "3.7.12"
   },
   "devDependencies": {
@@ -57,7 +57,7 @@
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
     "typescript": "^6.0.3",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "allowScripts": {
@@ -76,6 +76,7 @@
       "@base-org/account": "$@base-org/account",
       "@coinbase/wallet-sdk": "$@coinbase/wallet-sdk"
     },
-    "semver@^7": "7.8.6"
+    "semver@^7": "7.8.6",
+    "es-toolkit": ">=1.53.1"
   }
 }

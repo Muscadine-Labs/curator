@@ -116,6 +116,22 @@ needs `MORPHO_API_KEY`) are marked `security: ApiKeyAuth`.
 | Rate at target history | Rates chart | Current rate at target only | **No** (archive reads at past blocks) | Current value only (§2) | `rate_at_target` in `state/history` |
 | Historical USD (`*Usd` per point) | Charts, treasury statement | Spot only | **No** (Chainlink rounds per point) | DefiLlama daily prices (§1) | A token price history route |
 
+**Re-checked 2026-12-24** (OpenAPI spec + live calls): no route curator reads was removed or
+deprecated, and no row above changed. Still 404: vault-wide `/transactions` or `/activity`, token
+price history. History is still daily for the V2 vaults checked and for all 11 treasury positions
+(max gap 1 day). Routes and fields in the spec that these notes did not list, none used yet:
+
+| Route / field | Access | Could be used for |
+| --- | --- | --- |
+| `/v0/blue/markets/{m}/public-allocator-discovery?max_hops=` | Public | Market detail: which vaults can bring liquidity in, and through how many hops. It is configuration only; liquidity must be checked separately |
+| `borrow_amount_to_target_utilization` on market `/liquidity` | Public | Cross-check for the "borrow to target" figure we compute (we already read this route) |
+| `pa_reallocatable_assets` on vault `state/history` | Public | History of what the Public Allocator could move out (non-null on nearly all daily points) |
+| Vault `/position/performance?as_of_date=` | Public | Earnings between two dates, for one holder |
+| `/v0/vaults-v2/{v}/markets/{m}/reallocatable-liquidity` | API key | Exact Public Allocator capacity of one vault into one market, with routes and penalty |
+| `/v0/blue/markets/{m}/vaults` | API key | Every vault configured for a market (V1 and V2) |
+
+Morpho's docs changelog page is behind a bot check, so these are compared with our notes, not dated.
+
 Writes and on-chain overlays (caps, booked allocation, idle cash, live positions, pending
 `executableAt`, oracle decode) never depend on any of these.
 

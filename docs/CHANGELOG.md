@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-24 — Dependency bumps; Morpho REST spec re-check
+
+- Deps: viem 2.58.15 with ox 0.16.9, `@safe-global/protocol-kit` 9 / `types-kit` 5 (major; the type changes are API response types we do not use), react-query 5.108.9, lucide-react 1.96, radix slot / tabs, vite 8.4.6, plus in-range transitive updates. `es-toolkit` override (GHSA-mc5p-3gj7-h877); `npm audit` clean. ESLint 10 / TypeScript 7 / ox 1 still blocked by peers.
+- Morpho REST: nothing removed, no gap closed; unused routes that could help are listed in `docs/morpho-rest-migration.md` §5. Treasury and vault `inception` history is still daily.
+
 ## 2026-12-17 — Review fixes on the REST restore
 
 - Collateral at risk is `unavailable` (not a $0 curve, and not cached) when the oracle or collateral price read fails (`market-activity.server.ts`).
