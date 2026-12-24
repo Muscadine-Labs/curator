@@ -1,3 +1,4 @@
+import { isListedCap } from './rest-vault.server';
 import { describe, expect, it } from 'vitest';
 import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
 import fixtures from './fixtures-midnight.json';
@@ -142,6 +143,15 @@ describe('duration cap use', () => {
     expect(use([{ adapterAddress, midnight: { positions, limits: null } }])).toEqual({
       3: all, 7: all, 14: all, 30: all, 60: '0', 90: '0',
     });
+  });
+
+  it('keeps a cap lowered to 0 while loans still count toward it, and drops it once empty', () => {
+    const removed = { ...fixtures.durationCaps[0]!, absolute_cap: '0' };
+    expect(isListedCap(removed)).toBe(true);
+    expect(isListedCap({ ...removed, cap_data: null })).toBe(false);
+    const left = (loans: MidnightAdapterPosition[] | null) =>
+      withMidnightDurationExposure([raw(removed)], [{ adapterAddress, midnight: { positions: loans, limits: null } }], 1_798_133_480).length;
+    expect([left(positions), left(null), left([])]).toEqual([1, 1, 0]);
   });
 
   it('is unknown, not 0, when the loans could not be read', () => {

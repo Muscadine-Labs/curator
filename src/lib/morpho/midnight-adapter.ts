@@ -258,21 +258,22 @@ export function midnightDurationExposure(
   );
 }
 
-/** Fills in what duration caps hold. An empty allocation (shown as a dash) means unknown. */
-export function withMidnightDurationExposure<T extends { allocation: string; midnight?: MidnightCapTarget | null }>(
+/**
+ * Fills in what duration caps hold, and drops the removed ones (cap and use both 0). An empty
+ * allocation (shown as a dash) means unknown.
+ */
+export function withMidnightDurationExposure<T extends { allocation: string; absoluteCap: string; midnight?: MidnightCapTarget | null }>(
   caps: readonly T[],
   adapters: ReadonlyArray<{ adapterAddress: string; midnight?: MidnightAdapterState | null }> | null | undefined,
   nowSeconds: number
 ): T[] {
-  return caps.map((cap) => {
-    if (cap.midnight?.kind !== 'duration') return cap;
+  return caps.flatMap((cap) => {
+    if (cap.midnight?.kind !== 'duration') return [cap];
     const { adapterAddress, durationSeconds } = cap.midnight;
     const adapter = adapters?.find((a) => a.adapterAddress.toLowerCase() === adapterAddress.toLowerCase());
     // A cap for an adapter the vault does not have holds nothing.
     const loans = adapters && !adapter ? [] : adapter?.midnight?.positions;
-    return {
-      ...cap,
-      allocation: loans ? midnightDurationExposure(loans, durationSeconds, nowSeconds).toString() : '',
-    };
+    const allocation = loans ? midnightDurationExposure(loans, durationSeconds, nowSeconds).toString() : '';
+    return allocation === '0' && cap.absoluteCap === '0' ? [] : [{ ...cap, allocation }];
   });
 }

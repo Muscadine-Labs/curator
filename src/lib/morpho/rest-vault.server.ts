@@ -32,6 +32,7 @@ import {
   mapWithConcurrency,
   type MarketDetails,
 } from '@/lib/morpho/rest-markets';
+import { decodeMidnightCapIdData } from '@/lib/morpho/midnight-adapter';
 import type { GraphCap } from '@/lib/morpho/vault-v2-governance-map';
 
 /**
@@ -123,8 +124,11 @@ const SELECTOR_BY_NAME = new Map<string, string>(
 /** keccak256 of empty bytes: what REST sends as `liquidity_data` when nothing is set. */
 const EMPTY_BYTES_HASH = '0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470';
 
-function isListedCap(cap: RestCap): boolean {
-  return toBigInt(cap.absolute_cap) > BigInt(0) || toBigInt(cap.allocated_assets) > BigInt(0);
+export function isListedCap(cap: RestCap): boolean {
+  if (toBigInt(cap.absolute_cap) > BigInt(0) || toBigInt(cap.allocated_assets) > BigInt(0)) return true;
+  // The vault books loan-length caps at 0 even in use: `withMidnightDurationExposure` drops the
+  // empty ones once their use is computed from the loans.
+  return !!cap.cap_data && decodeMidnightCapIdData(cap.cap_data)?.kind === 'duration';
 }
 
 function capSuppliedRaw(cap: RestCap): bigint {
