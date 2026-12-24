@@ -341,7 +341,7 @@ avgNetApy liquidity }` maps to **underlying vault** (`underlying`) via
 symbol). Allocate/deallocate `data` is **empty** (`0x` / `EMPTY_ADAPTER_DATA`);
 cap `idData` is `abi.encode("this", adapterAddress)`. In REST the adapter is an
 `/allocations` entry with `adapter_kind` `morpho_vault_v2…` and the child in
-`target.vault_address` (`adapterTypeName` maps it to `MorphoVaultV2Adapter`). Allocation sections: **Idle → Morpho
+`target.vault_address` (`adapterTypeName` maps it to `MorphoVaultV2Adapter`); the snapshot reads the child's name, `withdrawable_assets` (liquidity: Min needs it to leave the illiquid part) and 6h net APY. Allocation sections: **Idle → Morpho
 Vault V2 → Morpho Blue Market**. The liquidity adapter panel reads the vault's
 own adapters (`usesVaultLiquidityTargets` in `lib/morpho/vault-v2-liquidity.ts`):
 when every adapter is a Vault V2 adapter it offers those adapters or Idle,
@@ -566,6 +566,7 @@ Query keys:
 
 - `['vault', address]`
 - `['vault-history', address]`
+- `['vault-holder-earnings', address, period, users]`
 - `['vault-allocation-history', address, lookback]`
 - `['vault-v2-risk', address]`
 - `['vault-v2-governance', address, 'caps-state-v2']` — use
@@ -597,7 +598,7 @@ and its detail (top holders across active vaults) and the vault Overview **Holde
 section read REST `/v0/vaults-v2/{v}/positions` (every holder, read in full;
 `lib/morpho/vault-holders.server.ts`, `protocol-users.server.ts`; zero / dead
 addresses dropped, another vault's V2 adapter dropped via `findVaultAdapterHolders`).
-USD is at today's price. A failed vault read puts `warning` on the response (not
+USD is at today's price. The Holders table also shows what each holder **earned** over the past week / month / year / all time (default all time): `GET /api/vaults/[id]/holders/earnings?period=&users=` (`loadHolderEarnings`), Morpho's `net_earnings_assets` now minus the same figure at the UTC midnight nearest the period start (`as_of_date`), read for the visible page only; a failed read is a dash, a loss is negative. A failed vault read puts `warning` on the response (not
 cached). There is still **no transaction table**: REST has no vault-wide activity
 list (see `docs/morpho-rest-migration.md` §4).
 

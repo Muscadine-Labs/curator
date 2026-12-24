@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Users, ExternalLink } from 'lucide-react';
+import { CalendarClock, Users, ExternalLink } from 'lucide-react';
 import { PaginationBar } from '@/components/ui/pagination-bar';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { CollapsibleCard } from '@/components/ui/collapsible-card';
@@ -15,7 +15,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { useVaultHolders } from '@/lib/hooks/useVaultHolders';
+import { ChartModeFilter } from '@/components/charts/ChartModeFilter';
+import { useHolderEarnings, useVaultHolders } from '@/lib/hooks/useVaultHolders';
+import type { HolderEarningsPeriod } from '@/lib/morpho/holder-earnings';
 import { DepositorAddress } from '@/components/DepositorAddress';
 import {
   formatRawTokenAmount,
@@ -42,7 +44,12 @@ interface VaultHoldersProps {
   collapsible?: boolean;
   defaultOpen?: boolean;
 }
-
+const EARNINGS_PERIOD_OPTIONS: ReadonlyArray<{ value: HolderEarningsPeriod; label: string }> = [
+  { value: 'week', label: 'Past week' },
+  { value: 'month', label: 'Past month' },
+  { value: 'year', label: 'Past year' },
+  { value: 'all', label: 'All time' },
+];
 
 export function VaultHolders({
   vaultAddress,
@@ -83,6 +90,19 @@ export function VaultHolders({
     [holders, safePage, pageSize]
   );
 
+  const [earningsPeriod, setEarningsPeriod] = useState<HolderEarningsPeriod>('all');
+  const pageUsers = useMemo(() => pagedHolders.map((h) => h.address), [pagedHolders]);
+  const earningsQuery = useHolderEarnings(vaultAddress, pageUsers, earningsPeriod);
+  /** Earned over the period: token amount and USD; `—` when Morpho's figure is unavailable. */
+  const earnedFor = (address: string): { amount: string; usd: string | null } => {
+    const row = earningsQuery.data?.earnings[address.toLowerCase()];
+    if (!row || row.assets === null) return { amount: earningsQuery.isLoading ? '…' : '—', usd: null };
+    return {
+      amount: formatRawTokenAmount(row.assets, decimals, displayDecimals),
+      usd: row.assetsUsd === null ? null : formatFullUSD(row.assetsUsd),
+    };
+  };
+
   const titleMeta = (
     <Badge variant="secondary" className="text-xs font-normal">
       {!fetchEnabled
@@ -107,10 +127,25 @@ export function VaultHolders({
     <p className="text-sm text-muted-foreground">No holders yet.</p>
   ) : (
     <>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          {earningsQuery.isError
+            ? 'Earnings could not be loaded.'
+            : 'Earned is from Morpho (average cost), at today’s price. Periods start at midnight UTC.'}
+        </p>
+        <ChartModeFilter
+          value={earningsPeriod}
+          onChange={setEarningsPeriod}
+          options={EARNINGS_PERIOD_OPTIONS}
+          icon={CalendarClock}
+        />
+      </div>
+
       {/* Mobile: stacked cards */}
       <div className="space-y-2 sm:hidden">
         {pagedHolders.map((h, i) => {
           const rank = safePage * pageSize + i + 1;
+          const earned = earnedFor(h.address);
           return (
             <div
               key={h.address}
@@ -136,6 +171,10 @@ export function VaultHolders({
                 <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
                   {h.assetsUsd != null ? formatFullUSD(h.assetsUsd) : '—'}
                 </p>
+                <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                  Earned {earned.amount}
+                  {earned.usd ? ` (${earned.usd})` : ''}
+                </p>
               </div>
             </div>
           );
@@ -154,12 +193,16 @@ export function VaultHolders({
                 Assets{symbol ? ` (${symbol})` : ''}
               </TableHead>
               <TableHead className="text-right">USD</TableHead>
+              <TableHead className="text-right">
+                Earned{symbol ? ` (${symbol})` : ''}
+              </TableHead>
               <TableHead className="w-10" />
             </TableRow>
           </TableHeader>
           <TableBody>
             {pagedHolders.map((h, i) => {
               const rank = safePage * pageSize + i + 1;
+              const earned = earnedFor(h.address);
               return (
                 <TableRow key={h.address}>
                   <TableCell className="text-xs text-muted-foreground">{rank}</TableCell>
@@ -178,6 +221,12 @@ export function VaultHolders({
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs">
                     {h.assetsUsd != null ? formatFullUSD(h.assetsUsd) : '—'}
+                  </TableCell>
+                  <TableCell className="text-right font-mono text-xs">
+                    {earned.amount}
+                    {earned.usd && (
+                      <span className="block text-[11px] text-muted-foreground">{earned.usd}</span>
+                    )}
                   </TableCell>
                   <TableCell>
                     <a

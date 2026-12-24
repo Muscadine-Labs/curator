@@ -3,6 +3,7 @@ import {
   borrowToTargetUsd,
   collateralAtRiskCurve,
   collateralAtRiskFromMorpho,
+  isCollateralAtRiskKnown,
   healthTone,
   rawAmountString,
   shareOf,
@@ -116,5 +117,15 @@ describe('mergeSuppliers', () => {
       ['0xAdapterB', 'Vault B'],
       ['0xadapterA', 'Vault A'],
     ]);
+  });
+});
+
+describe('isCollateralAtRiskKnown', () => {
+  const ok = { oraclePriced: true, collateralPrice: 2, collateralDecimals: 18 };
+  it('needs the oracle price, the collateral price and the collateral decimals', () => {
+    expect(isCollateralAtRiskKnown(ok)).toBe(true);
+    expect(isCollateralAtRiskKnown({ ...ok, oraclePriced: false })).toBe(false);
+    expect(isCollateralAtRiskKnown({ ...ok, collateralPrice: null })).toBe(false);
+    expect(isCollateralAtRiskKnown({ ...ok, collateralDecimals: null })).toBe(false);
   });
 });

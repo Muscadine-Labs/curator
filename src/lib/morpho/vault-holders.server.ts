@@ -1,4 +1,6 @@
-import { morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
+import { logger } from '@/lib/utils/logger';
+import { earningsBetween, holderEarningsStartDate, type HolderEarningsPeriod } from '@/lib/morpho/holder-earnings';
+import { morphoRestGet, morphoRestList, morphoSelector } from '@/lib/morpho/rest-client';
 import { toBigInt } from '@/lib/morpho/rest-data';
 
 /**
@@ -45,4 +47,42 @@ export async function loadVaultHolders(chainId: number, vaultAddress: string): P
     limit: 1000,
   });
   return toVaultHolders(rows);
+}
+
+/**
+ * Each holder's earnings over `period` in raw asset units: Morpho's average-cost
+ * `net_earnings_assets` now minus the same figure at the period start (`as_of_date`). One read
+ * per holder for all time, two for a dated period. A holder whose read failed is `null`.
+ */
+export async function loadHolderEarnings(
+  chainId: number,
+  vaultAddress: string,
+  users: readonly string[],
+  period: HolderEarningsPeriod,
+  nowTs: number = Math.floor(Date.now() / 1000)
+): Promise<Record<string, string | null>> {
+  const startDate = holderEarningsStartDate(period, nowTs);
+  const read = async (user: string, asOf?: string) => {
+    const data = await morphoRestGet<{ net_earnings_assets?: string | null }>(
+      `/v0/vaults-v2/${morphoSelector(chainId, vaultAddress)}/users/${user}/position/performance`,
+      asOf ? { as_of_date: asOf } : undefined
+    );
+    return data.net_earnings_assets ?? null;
+  };
+  // Requests in flight are capped for the whole process by the REST client.
+  const entries = await Promise.all(
+    users.map(async (user): Promise<[string, string | null]> => {
+      try {
+        const [now, start] = await Promise.all([read(user), startDate ? read(user, startDate) : '0']);
+        return [user, earningsBetween(now, start)];
+      } catch (error) {
+        logger.warn('Holder earnings read failed', {
+          vault: vaultAddress,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return [user, null];
+      }
+    })
+  );
+  return Object.fromEntries(entries);
 }

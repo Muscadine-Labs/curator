@@ -52,7 +52,15 @@ export type SnapshotAdapter = {
   assetsUsd: number | null;
   /** WAD fraction, from REST `/withdrawal-options`; null when that read failed. */
   forceDeallocatePenalty: string | null;
-  innerVault: { address: string; name: string | null; symbol: string | null } | null;
+  /** Child Vault V2. `liquidity` (withdrawable, raw) limits how much a deallocation can pull. */
+  innerVault: {
+    address: string;
+    name: string | null;
+    symbol: string | null;
+    avgNetApy: number | null;
+    liquidity: string | null;
+    liquidityUsd: number | null;
+  } | null;
 };
 
 export type SnapshotLiquidityData =
@@ -276,8 +284,28 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
         const innerAddress = a.target?.vault_address ?? null;
         let innerVault: SnapshotAdapter['innerVault'] = null;
         if (typeName === 'MorphoVaultV2Adapter' && innerAddress) {
-          const child = await getRestVault(chainId, innerAddress).catch(() => null);
-          innerVault = { address: innerAddress, name: child?.name ?? null, symbol: child?.symbol ?? null };
+          const childFailed = (what: string) => (error: unknown) => {
+            logger.warn(`Child vault ${what} read failed`, {
+              address: innerAddress,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            return null;
+          };
+          const [child, childState, childApy] = await Promise.all([
+            getRestVault(chainId, innerAddress).catch(childFailed('config')),
+            getRestVaultState(chainId, innerAddress).catch(childFailed('state')),
+            getRestVaultApy(chainId, innerAddress, 'six_hours').catch(childFailed('APY')),
+          ]);
+          const liquidity = childState?.withdrawable_assets ?? null;
+          innerVault = {
+            address: innerAddress,
+            name: child?.name ?? null,
+            symbol: child?.symbol ?? null,
+            avgNetApy: childApy,
+            liquidity,
+            // A child vault holds the parent's asset, so the same price and decimals apply.
+            liquidityUsd: liquidity === null ? null : usd(liquidity),
+          };
         }
         return {
           __typename: typeName,

@@ -112,3 +112,16 @@ export function healthTone(healthFactor: number | null | undefined): HealthTone 
   if (healthFactor < 1.15) return 'warning';
   return 'healthy';
 }
+
+/**
+ * The collateral-at-risk curve needs every position's liquidation price and collateral USD.
+ * Without the oracle price, the collateral price or the collateral decimals it would read $0
+ * at risk, so it is unknown.
+ */
+export function isCollateralAtRiskKnown(reads: {
+  oraclePriced: boolean;
+  collateralPrice: number | null;
+  collateralDecimals: number | null;
+}): boolean {
+  return reads.oraclePriced && reads.collateralPrice !== null && reads.collateralDecimals !== null;
+}

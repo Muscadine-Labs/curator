@@ -67,6 +67,7 @@ Each: what went away, what is shown now, how to restore.
 
 ### 4.1 Vault holders and the unique-users KPI — restored 2026-12-17
 - Morpho added public `/v0/vaults-v2/{v}/positions` (every nonzero holder, largest shares first, `user_address` / `shares` / `assets`). The vault Overview **Holders** section, the dashboard **Users** KPI and its **Top holders** detail, `/api/vaults/[id]/holders` and `/api/protocol-users` are back (`vault-holders.server.ts`, `protocol-users.server.ts`; adapter holders still dropped by `vault-adapter-holders.server.ts`). USD is at today's price. Checked 2026-12-17: mpUSDC 5 holders (dead shares dropped), 6 unique users across active vaults.
+- **Earned per holder** (2026-12-24): `/users/{u}/position/performance` now minus the same read with `as_of_date` at the period start (week / month / year), or just now for all time (`loadHolderEarnings`, `/api/vaults/[id]/holders/earnings`). Only the visible page is read: 10 or 20 reads.
 
 ### 4.2 Vault and protocol transaction tables
 - **Gone:** vault Overview **Transactions** section, the protocol transactions table under Users, `/api/vaults/[id]/transactions`, `/api/protocol-transactions`, `useVaultTransactions`, `VaultTransactions.tsx`, `vault-v2-tx-amounts.ts`, `vault-v2-transaction-utils.ts`.
@@ -126,7 +127,6 @@ price history. History is still daily for the V2 vaults checked and for all 11 t
 | `/v0/blue/markets/{m}/public-allocator-discovery?max_hops=` | Public | Market detail: which vaults can bring liquidity in, and through how many hops. It is configuration only; liquidity must be checked separately |
 | `borrow_amount_to_target_utilization` on market `/liquidity` | Public | Cross-check for the "borrow to target" figure we compute (we already read this route) |
 | `pa_reallocatable_assets` on vault `state/history` | Public | History of what the Public Allocator could move out (non-null on nearly all daily points) |
-| Vault `/position/performance?as_of_date=` | Public | Earnings between two dates, for one holder |
 | `/v0/vaults-v2/{v}/markets/{m}/reallocatable-liquidity` | API key | Exact Public Allocator capacity of one vault into one market, with routes and penalty |
 | `/v0/blue/markets/{m}/vaults` | API key | Every vault configured for a market (V1 and V2) |
 

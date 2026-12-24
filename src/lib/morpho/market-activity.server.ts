@@ -17,7 +17,7 @@ import {
   wadToFraction,
 } from '@/lib/morpho/rest-data';
 import { loadRestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
-import { collateralAtRiskCurve, type CollateralAtRiskPoint } from '@/lib/morpho/market-activity-math';
+import { collateralAtRiskCurve, isCollateralAtRiskKnown, type CollateralAtRiskPoint } from '@/lib/morpho/market-activity-math';
 
 /**
  * Blue market activity for the market detail page, from Morpho REST (all public routes): rate
@@ -338,9 +338,13 @@ export async function fetchMarketActivity(marketId: string, chainId: number): Pr
         collateralPrice,
       }).catch(warn('borrow positions'));
       const borrowers = borrowerRead?.rows ?? null;
-      // The curve needs every position's liquidation price and collateral USD. Without the
-      // oracle price or the collateral price it would read $0 at risk, so it is unknown.
-      const curveKnown = borrowerRead !== null && borrowerRead.priced && collateralPrice !== null;
+      const curveKnown =
+        borrowerRead !== null &&
+        isCollateralAtRiskKnown({
+          oraclePriced: borrowerRead.priced,
+          collateralPrice,
+          collateralDecimals: collateralToken?.decimals ?? null,
+        });
       const toLoanUsd = (raw: bigint) => (loanPrice === null ? null : rawToNumber(raw, loanToken.decimals) * loanPrice);
       const supplierRows = supplyPage ? mergeSuppliers(supplyPage.rows, suppliers.rows, toLoanUsd) : suppliers.rows;
 
