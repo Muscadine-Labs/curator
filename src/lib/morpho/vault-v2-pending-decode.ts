@@ -8,6 +8,7 @@ import {
   type Hex,
 } from 'viem';
 import { vaultV2Abi } from '@/lib/onchain/abis';
+import { decodeMidnightCapIdData } from '@/lib/morpho/midnight-adapter';
 import type { VaultV2PendingDecoded } from '@/lib/morpho/vault-v2-api';
 
 /** Vault V2 function name for a 4-byte selector (abdicate / timelock changes name one). */
@@ -32,6 +33,8 @@ export function capTypeFromIdData(idData: Hex): string {
     if (tag === 'this') return 'Adapter';
     if (tag === 'collateralToken') return 'Collateral';
     if (tag === 'this/marketParams') return 'MarketV1';
+    const midnight = decodeMidnightCapIdData(idData);
+    if (midnight) return midnight.kind === 'family' ? 'MidnightFamily' : 'MidnightDuration';
   } catch {
     /* not a cap idData */
   }

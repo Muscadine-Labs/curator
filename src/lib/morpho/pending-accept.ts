@@ -17,6 +17,7 @@ import {
   formatCapTokenAmount,
 } from '@/lib/morpho/v2-cap-format';
 import { resolveCapIdData } from '@/lib/morpho/v2-id-data';
+import { decodeMidnightCapIdData, midnightCapLabel } from '@/lib/morpho/midnight-adapter';
 import type { TxPreview, TxPreviewChange } from '@/lib/morpho/tx-preview';
 import { formatVaultV2FunctionTitle } from '@/lib/morpho/vault-v2-timelocks';
 
@@ -107,6 +108,12 @@ function capKindFromGraphType(type: string): string {
   return type;
 }
 
+/** Name for a pending cap the vault does not have yet, from its own idData. */
+function newCapLabel(decoded: { capType: string; idData?: string | null }): string {
+  const midnight = decoded.idData ? decodeMidnightCapIdData(decoded.idData) : null;
+  return midnight ? midnightCapLabel(midnight) : capKindFromGraphType(decoded.capType);
+}
+
 function formatPendingCapValue(
   functionName: string,
   capValue: string,
@@ -162,7 +169,7 @@ export function formatPendingCapSummary(input: {
   const matchedCap = resolveCurrentCapForPending(item, governance, risk);
   const label = matchedCap
     ? capDisplayLabel(matchedCap, risk, adapterLabels)
-    : capKindFromGraphType(decoded.capType);
+    : newCapLabel(decoded);
 
   const isRelative = item.functionName === 'increaseRelativeCap';
   const capKind = isRelative ? 'Relative cap' : 'Absolute cap';
@@ -213,7 +220,7 @@ export function buildPendingAcceptPreview(input: {
     const matchedCap = resolveCurrentCapForPending(item, governance, risk);
     const label = matchedCap
       ? capDisplayLabel(matchedCap, risk, adapterLabels)
-      : capKindFromGraphType(item.decoded.capType);
+      : newCapLabel(item.decoded);
 
     const isRelative = item.functionName === 'increaseRelativeCap';
     const proposed = formatPendingCapValue(

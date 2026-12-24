@@ -38,8 +38,17 @@ import { getIRMTargetUtilizationWithFallback } from '@/lib/morpho/irm-utils';
 import { getOracleTimestampData, getOracleFeedHintsFromMarket, type OracleTimestampData } from '@/lib/morpho/oracle-utils';
 import type { Address } from 'viem';
 import { unauthorizedUnlessAdmin } from '@/lib/auth/require-admin';
+import { isAdapterCap } from '@/lib/morpho/cap-utils';
+import {
+  isMidnightAdapter,
+  MIDNIGHT_ADAPTER_LABEL,
+  MIDNIGHT_ADAPTER_TYPENAME,
+  type MidnightAdapterState,
+} from '@/lib/morpho/midnight-adapter';
+import { loadMidnightAdapterState } from '@/lib/morpho/midnight-adapter.server';
+import { rawToNumber } from '@/lib/morpho/rest-data';
 
-type AdapterType = 'MorphoMarketV1Adapter' | 'MorphoVaultV2Adapter' | 'Unknown';
+type AdapterType = 'MorphoMarketV1Adapter' | 'MorphoVaultV2Adapter' | 'MidnightAdapter' | 'Unknown';
 
 type GraphAdapter = {
   __typename?: string | null;
@@ -119,6 +128,8 @@ export type V2AdapterRiskData = {
   absoluteCap?: string | null;
   relativeCap?: string | null;
   underlying?: VaultV2UnderlyingInfo | null;
+  /** Midnight adapters only: fixed-rate loans and settings. Not risk scored. */
+  midnight?: MidnightAdapterState | null;
 };
 
 export type V2VaultRiskResponse = {
@@ -341,7 +352,8 @@ async function computeAdapterRisk(
   adapter: GraphAdapter,
   chainId: number,
   caps: CapInfo[],
-  badDebt: BadDebtByMarket
+  badDebt: BadDebtByMarket,
+  usd: (raw: bigint) => number | null
 ): Promise<V2AdapterRiskData | null> {
   if (adapter.__typename === 'MetaMorphoAdapter') {
     return null;
@@ -365,6 +377,23 @@ async function computeAdapterRisk(
       riskScore: 0,
       riskGrade: 'F',
       underlying,
+      absoluteCap: adapterCap?.absoluteCap ?? null,
+      relativeCap: adapterCap?.relativeCap ?? null,
+    };
+  }
+
+  if (isMidnightAdapter(adapter)) {
+    const adapterCap = caps.find((c) => isAdapterCap(c) && c.adapterAddress?.toLowerCase() === adapter.address.toLowerCase());
+    return {
+      adapterAddress: adapter.address,
+      adapterType: MIDNIGHT_ADAPTER_TYPENAME,
+      adapterLabel: MIDNIGHT_ADAPTER_LABEL,
+      allocationUsd: adapter.assetsUsd ?? 0,
+      allocationAssets: adapter.assets != null ? String(adapter.assets) : null,
+      markets: [],
+      riskScore: 0,
+      riskGrade: 'F',
+      midnight: await loadMidnightAdapterState(chainId, adapter.address, usd),
       absoluteCap: adapterCap?.absoluteCap ?? null,
       relativeCap: adapterCap?.relativeCap ?? null,
     };
@@ -493,7 +522,9 @@ export async function GET(
             address: a.address,
             assetsUsd: a.assetsUsd,
             assets: a.assets,
-            type: (a.__typename === 'MorphoMarketV1Adapter' || a.__typename === 'MorphoVaultV2Adapter'
+            type: (a.__typename === 'MorphoMarketV1Adapter' ||
+            a.__typename === 'MorphoVaultV2Adapter' ||
+            a.__typename === MIDNIGHT_ADAPTER_TYPENAME
               ? a.__typename
               : 'Unknown') as AdapterType,
             innerVault: a.innerVault,
@@ -533,9 +564,11 @@ export async function GET(
       ),
     ]);
 
+    const usd = (raw: bigint) =>
+      snap.priceUsd === null ? null : rawToNumber(raw, snap.vault.asset.decimals) * snap.priceUsd;
     const adapterRisks = (
       await Promise.all(
-        adapters.map((adapter) => computeAdapterRisk(adapter, cfg.chainId, caps, badDebt))
+        adapters.map((adapter) => computeAdapterRisk(adapter, cfg.chainId, caps, badDebt, usd))
       )
     ).filter((a): a is V2AdapterRiskData => a !== null);
 

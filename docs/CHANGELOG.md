@@ -4,6 +4,12 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-24 — Midnight adapter, phase 1
+
+- Plan and facts: `docs/midnight-adapter.md`. Curator names the adapter, lists its fixed-rate loans on the Allocation tab (read-only), decodes family and duration caps (Caps, Sentinel, pending) and leaves it out of Rebalance, the liquidity adapter options and the risk grade.
+- `midnight-adapter.ts` (pure), `midnight-adapter.server.ts` (REST loans, on-chain limits), `MidnightAdapterPanel.tsx`. `resolveCapIdData` sends a decoded cap's bytes only when they hash to its id.
+- Duration caps: the vault always books 0 for them, so usage is computed from the loans.
+
 ## 2026-12-24 — Holder earnings; Codex review fixes
 
 - Vault **Top Holders**: an Earned column for past week / month / year / all time, from Morpho `/position/performance` (`as_of_date`). `loadHolderEarnings`, `holder-earnings.ts`, `GET /api/vaults/[id]/holders/earnings`. A failed read is a dash, a loss stays negative.

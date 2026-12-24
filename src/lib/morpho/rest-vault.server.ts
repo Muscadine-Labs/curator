@@ -283,6 +283,10 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
       graphCaps.push({ ...base, data: { __typename: 'CollateralCapData', collateralAddress: getAddress(cap.collateral_address) } });
     } else if (cap.cap_type === 'adapter' && cap.adapter_address) {
       graphCaps.push({ ...base, data: { __typename: 'AdapterCapData', adapterAddress: cap.adapter_address } });
+    } else if (cap.cap_id && cap.cap_data) {
+      // REST calls caps it does not name `unknown` (Midnight duration and family caps): keep the
+      // bytes so `mapCap` can decode them. A cap still nobody decodes shows as unrecognized.
+      graphCaps.push({ ...base, data: { __typename: 'RawCapData', capId: cap.cap_id, idData: cap.cap_data } });
     }
   }
 
@@ -331,7 +335,7 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
         return {
           __typename: typeName,
           address: a.adapter_address,
-          type: typeName === 'MorphoMarketV1Adapter' ? 'MorphoMarketV1' : typeName === 'MorphoVaultV2Adapter' ? 'MorphoVaultV2' : a.adapter_kind ?? null,
+          type: typeName === 'MorphoMarketV1Adapter' ? 'MorphoMarketV1' : typeName === 'MorphoVaultV2Adapter' ? 'MorphoVaultV2' : typeName,
           assets: assets.toString(),
           assetsUsd: usd(assets),
           forceDeallocatePenalty: penaltyByAdapter.get(a.adapter_address.toLowerCase()) ?? null,
@@ -369,15 +373,14 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
   const totalAssets = toBigInt(state.total_assets);
   const performanceFee = wadToFraction(vault.performance_fee_wad) ?? 0;
   const managementFee = managementFeePerYear(vault.management_fee_wad);
-  // Money allocated through a Vault V2 adapter earns the child vault's yield, which the market
-  // math does not cover: then the instant APY is unknown and Morpho's own average is used.
-  const fundsChildVault = caps.some(
+  // Money in a Vault V2 or Midnight adapter earns a yield the Blue market math does not cover: then the instant APY is unknown and Morpho's own average is used.
+  const fundsOtherAdapter = caps.some(
     (cap) =>
       cap.cap_type === 'adapter' &&
       adapterTypeName(cap.adapter_kind) !== 'MorphoMarketV1Adapter' &&
       capSuppliedRaw(cap) > BigInt(0)
   );
-  const gross = fundsChildVault ? null : instantGrossApy(suppliedByMarket, markets, totalAssets);
+  const gross = fundsOtherAdapter ? null : instantGrossApy(suppliedByMarket, markets, totalAssets);
   let netApy = gross === null ? null : gross * (1 - performanceFee) - managementFee;
   if (netApy === null) {
     netApy = await getRestVaultApy(chainId, address, 'six_hours').catch(() => null);

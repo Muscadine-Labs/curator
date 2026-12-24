@@ -349,6 +349,16 @@ otherwise verified Blue markets. There is no prop for this.
 
 Keep **skipping** `MetaMorphoAdapter` (V1 MetaMorpho child).
 
+#### 3.2.2 Midnight adapter (fixed-rate loans)
+
+Plan, on-chain facts and `idData` layouts: **`docs/midnight-adapter.md`**. Do not regress:
+
+- `allocate` reverts and money returns only as borrowers repay, so it is **never** a Rebalance target, a liquidity adapter option, or liquidity. The Allocation tab shows it in a read-only `MidnightAdapterPanel`; planning totals leave it out, the page total includes it.
+- Caps and `allocation(id)` count **face value**; show `realAssets()` as the value (`overlay-v2-onchain-caps.ts`).
+- Duration caps: `allocation(id)` is **always 0** (the adapter enforces them). Use `withMidnightDurationExposure`; an empty allocation means unknown and shows a dash.
+- Family / duration caps carry `capId` + `capIdData` + `midnight` (`decodeMidnightCapIdData`). `resolveCapIdData` returns the bytes only when they hash to `capId`. Caps nobody can decode are listed as Unrecognized.
+- Not risk scored: excluded from `vaultRiskScore`, never shown as grade F.
+
 ### 3.3 Summary of V1 vs V2
 
 | Aspect              | V1 (MetaMorpho)                                | V2                                                    |

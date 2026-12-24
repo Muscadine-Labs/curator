@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
+import fixtures from './fixtures-midnight.json';
+import { isAdapterCap, isCollateralCap, isMarketCap } from './cap-utils';
+import {
+  capIdDataMatches,
+  decodeMidnightCapIdData,
+  midnightCapLabel,
+  midnightPositionValue,
+  summarizeMidnightPositions,
+  withMidnightDurationExposure,
+  type MidnightAdapterPosition,
+} from './midnight-adapter';
+import { adapterTypeName } from './rest-data';
+import { capDisplayLabel, groupCaps } from './v2-cap-format';
+import { encodeAdapterCapIdData, encodeCollateralCapIdData, encodeMarketCapIdData, resolveCapIdData } from './v2-id-data';
+import { capTypeFromIdData } from './vault-v2-pending-decode';
+import { mapCap } from './vault-v2-governance-map';
+import type { Hex } from 'viem';
+
+const ADDR = '0x1111111111111111111111111111111111111111';
+const raw = (cap: { cap_id: string; cap_data: string; absolute_cap: string; relative_cap_wad: string; allocated_assets: string }): CapInfo =>
+  mapCap({
+    type: 'unknown',
+    absoluteCap: cap.absolute_cap,
+    relativeCap: cap.relative_cap_wad,
+    allocation: cap.allocated_assets,
+    data: { __typename: 'RawCapData', capId: cap.cap_id, idData: cap.cap_data },
+  })!;
+
+describe('Midnight cap idData (real caps)', () => {
+  it('decodes every duration cap and matches its id', () => {
+    const days = fixtures.durationCaps.map((cap) => {
+      expect(capIdDataMatches(cap.cap_data, cap.cap_id)).toBe(true);
+      const target = decodeMidnightCapIdData(cap.cap_data);
+      return target?.kind === 'duration' ? target.durationSeconds / 86_400 : null;
+    });
+    expect([...days].sort((a, b) => a! - b!)).toEqual([3, 7, 14, 30, 60, 90]);
+  });
+
+  it('decodes family caps with their collateral terms', () => {
+    expect(fixtures.familyCaps.length).toBeGreaterThan(0);
+    for (const cap of fixtures.familyCaps) {
+      const target = decodeMidnightCapIdData(cap.cap_data);
+      if (target?.kind !== 'family') throw new Error('not a family cap');
+      expect(target.collaterals).toHaveLength(2);
+      expect(capIdDataMatches(cap.cap_data, cap.cap_id)).toBe(true);
+    }
+  });
+
+  it('decodes the caps pending on mpUSDC', () => {
+    const labels = fixtures.pendingDurationCaps.map((p) => {
+      expect(capTypeFromIdData(p.idData as Hex)).toBe('MidnightDuration');
+      return midnightCapLabel(decodeMidnightCapIdData(p.idData)!);
+    });
+    expect(labels).toHaveLength(8);
+    expect(labels).toContain('Loans due in 365 days or more');
+  });
+
+  it('leaves Blue, adapter and collateral caps and junk alone', () => {
+    for (const data of [encodeAdapterCapIdData(ADDR), encodeCollateralCapIdData(ADDR), encodeMarketCapIdData(ADDR, {}), '0x', '0x1234']) {
+      expect(decodeMidnightCapIdData(data)).toBeNull();
+    }
+    // Trailing bytes change the hash, so the cap is a different one.
+    expect(decodeMidnightCapIdData(`${fixtures.durationCaps[0]!.cap_data}00`)).toBeNull();
+  });
+});
+
+describe('Midnight caps in the cap lists', () => {
+  const caps = [...fixtures.durationCaps, ...fixtures.familyCaps].map(raw);
+
+  it('never read as adapter, collateral or Blue market caps', () => {
+    for (const cap of caps) expect([isAdapterCap(cap), isCollateralCap(cap), isMarketCap(cap)]).toEqual([false, false, false]);
+    const groups = groupCaps(caps);
+    expect(groups.midnightDuration.map((c) => capDisplayLabel(c, null, new Map()))[0]).toBe('Loans due in 3 days or more');
+    expect(groups.midnightFamily).toHaveLength(fixtures.familyCaps.length);
+    expect([groups.adapter, groups.collateral, groups.market, groups.unrecognized]).toEqual([[], [], [], []]);
+  });
+
+  it('gives Sentinel the exact idData, and nothing when it does not hash to the cap id', () => {
+    const cap = caps[0]!;
+    expect(resolveCapIdData(cap, null)).toBe(fixtures.durationCaps[0]!.cap_data);
+    expect(resolveCapIdData({ ...cap, capId: caps[1]!.capId }, null)).toBeNull();
+    expect(resolveCapIdData({ ...cap, capId: null }, null)).toBeNull();
+  });
+
+  it('keeps a cap nobody can decode as unrecognized', () => {
+    const cap = raw({ ...fixtures.durationCaps[0]!, cap_data: '0x1234' });
+    expect(groupCaps([cap]).unrecognized).toEqual([cap]);
+    expect(capDisplayLabel(cap, null, new Map())).toMatch(/^Unrecognized cap 0x/);
+  });
+});
+
+describe('Midnight loan value', () => {
+  it("matches the live adapter's real assets", () => {
+    const real = BigInt(fixtures.adapter.caps[0]!.real_assets);
+    const total = (now: number) =>
+      fixtures.positions.reduce((sum, p) => sum + midnightPositionValue(BigInt(p.credit), p.effective_apr, p.maturity, now), 0n);
+    // The indexed figure is from a block near the capture: find the time it was right, then check
+    // that time is minutes from the capture. Face value would be 19,380 USDC too high.
+    const captured = 1_798_133_480;
+    expect(Number(total(captured) - real) / 1e6).toBeLessThan(5);
+    expect(Number(real - total(captured)) / 1e6).toBeLessThan(5);
+  });
+
+  it('is worth its full credit from maturity on, and when the rate is unknown', () => {
+    expect(midnightPositionValue(1_000n, 0.05, 100, 100)).toBe(1_000n);
+    expect(midnightPositionValue(1_000n, null, 1_000, 100)).toBe(1_000n);
+    expect(midnightPositionValue(1_050_000_000n, 0.05, 31_536_000, 0)).toBe(1_000_000_000n);
+  });
+
+  it('summarizes loans: value-weighted rate, next maturity, matured count', () => {
+    const loan = (value: string, apr: number | null, maturity: number): MidnightAdapterPosition => ({
+      marketId: '0x1', maturity, creditAssets: value, valueAssets: value, valueUsd: null, apr, collaterals: [],
+    });
+    const s = summarizeMidnightPositions([loan('300', 0.04, 500), loan('100', 0.08, 300), loan('100', 0.05, 50)], 100);
+    expect(s).toMatchObject({ loans: 3, nextMaturity: 300, matured: 1 });
+    expect(s.apr).toBeCloseTo((300 * 0.04 + 100 * 0.08) / 500);
+    expect(summarizeMidnightPositions([loan('1', null, 500), loan('1', 0.1, 500)], 0).apr).toBeNull();
+    expect(summarizeMidnightPositions([], 0)).toEqual({ loans: 0, apr: null, nextMaturity: null, matured: 0 });
+  });
+});
+
+describe('duration cap use', () => {
+  // The vault books these caps at 0 even for a funded adapter (checked on chain 2026-12-24).
+  const caps = fixtures.durationCaps.map(raw);
+  const adapterAddress = fixtures.adapter.adapter_address;
+  const positions = fixtures.positions.map((p) => ({ creditAssets: p.credit, maturity: p.maturity }) as MidnightAdapterPosition);
+  const use = (adapters: Parameters<typeof withMidnightDurationExposure>[1]) =>
+    Object.fromEntries(
+      withMidnightDurationExposure(caps, adapters, 1_798_133_480).map((c) => [
+        c.midnight?.kind === 'duration' ? c.midnight.durationSeconds / 86_400 : '',
+        c.allocation,
+      ])
+    );
+
+  it('counts loans toward every length they still reach', () => {
+    const all = fixtures.positions.reduce((s, p) => s + BigInt(p.credit), 0n).toString();
+    expect(use([{ adapterAddress, midnight: { positions, limits: null } }])).toEqual({
+      3: all, 7: all, 14: all, 30: all, 60: '0', 90: '0',
+    });
+  });
+
+  it('is unknown, not 0, when the loans could not be read', () => {
+    expect(use([{ adapterAddress, midnight: { positions: null, limits: null } }])[3]).toBe('');
+    expect(use(null)[3]).toBe('');
+    expect(use([])[3]).toBe('0');
+  });
+});
+
+it('names the REST adapter kinds', () => {
+  expect(adapterTypeName('midnight')).toBe('MidnightAdapter');
+  expect(adapterTypeName('midnight_adapter')).toBe('MidnightAdapter');
+  expect(adapterTypeName('morpho_market_v1_v2')).toBe('MorphoMarketV1Adapter');
+});

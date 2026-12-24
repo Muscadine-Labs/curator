@@ -19,6 +19,7 @@ import {
 } from '@/components/morpho/CuratorChrome';
 import { BASE_CHAIN_ID } from '@/lib/constants';
 import { curatorVaultHref } from '@/lib/morpho/morpho-app-links';
+import { isMidnightAdapter } from '@/lib/morpho/midnight-adapter';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 import { shouldShowAdapterEntry, shouldShowMarketEntry } from '@/lib/morpho/format-risk';
 import { getGradeColor, getScoreColor } from '@/lib/morpho/market-risk-display';
@@ -198,16 +199,17 @@ export function VaultRiskV2({ vaultAddress, chainId, preloadedData }: VaultRiskV
               .sort((a, b) => (b.allocationUsd ?? 0) - (a.allocationUsd ?? 0));
             const underlyingHref = curatorVaultHref(adapter.underlying?.address);
             const isWrapper = isMorphoVaultV2Adapter(adapter);
+            const isMidnight = isMidnightAdapter(adapter);
 
             return (
               <div key={adapter.adapterAddress} className="space-y-3">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                   <CuratorSectionHeader
                     title={adapter.adapterLabel}
-                    count={isWrapper ? undefined : markets.length}
+                    count={isWrapper ? undefined : isMidnight ? adapter.midnight?.positions?.length : markets.length}
                     description={`${formatCompactUSD(adapter.allocationUsd)} · ${formatPercentage(adapterWeightPct, 2)} of vault`}
                   />
-                  {!isWrapper ? (
+                  {!isWrapper && !isMidnight ? (
                   <div className="flex items-center gap-2">
                     <p className={cn('text-sm font-semibold tabular-nums', getScoreColor(adapter.riskScore))}>
                       {adapter.riskScore.toFixed(2)}
@@ -221,7 +223,21 @@ export function VaultRiskV2({ vaultAddress, chainId, preloadedData }: VaultRiskV
                   </div>
                   ) : null}
                 </div>
-                {isWrapper ? (
+                {isMidnight ? (
+                  <CuratorPanel>
+                    <p className="px-4 py-3 text-sm text-muted-foreground">
+                      Fixed-rate loans are not risk scored yet, and they do not count in the vault grade. See the loans
+                      on the{' '}
+                      <Link
+                        href={`/vault/${vaultAddress}/allocation`}
+                        className="font-medium text-foreground underline-offset-2 hover:underline"
+                      >
+                        Allocation tab
+                      </Link>
+                      .
+                    </p>
+                  </CuratorPanel>
+                ) : isWrapper ? (
                   <CuratorPanel>
                     <p className="px-4 py-3 text-sm text-muted-foreground">
                       Allocates only to{' '}

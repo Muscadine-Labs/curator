@@ -63,6 +63,7 @@ import {
   resolveAssetDecimals,
 } from '@/lib/format/asset-decimals';
 import { marketKeyFromGraphQL, curatorBlueMarketHref, curatorVaultHref } from '@/lib/morpho/morpho-app-links';
+import { isMidnightAdapter, withMidnightDurationExposure } from '@/lib/morpho/midnight-adapter';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 import type { CapInfo, VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
 import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
@@ -223,7 +224,9 @@ export function VaultV2Sentinel({
   }
 
   const adapterLabels = buildAdapterLabelMap(governance.adapters);
-  const grouped = groupCaps(governance.caps);
+  const grouped = groupCaps(
+    withMidnightDurationExposure(governance.caps, risk?.adapters, Math.floor(Date.now() / 1000))
+  );
 
   return (
     <div className="space-y-6">
@@ -721,10 +724,28 @@ function DecreaseCapsPanel({
       nameCol: 'Market',
       showLltv: true,
     },
+    {
+      title: 'Fixed Rate Market Caps',
+      description: 'Limit lending on one set of Midnight loan terms, across every maturity.',
+      caps: grouped.midnightFamily,
+      nameCol: 'Loan terms',
+    },
+    {
+      title: 'Fixed Rate Maturity Caps',
+      description:
+        'Limit fixed-rate loans by time left. A cap of 0 stops new loans that long; existing loans stay until they are repaid.',
+      caps: grouped.midnightDuration,
+      nameCol: 'Time left',
+    },
+    {
+      title: 'Unrecognized Caps',
+      description: 'Caps this dashboard cannot name. They can still be decreased.',
+      caps: grouped.unrecognized,
+      nameCol: 'Cap',
+    },
   ];
 
-  const totalCaps =
-    grouped.adapter.length + grouped.collateral.length + grouped.market.length;
+  const totalCaps = sections.reduce((sum, section) => sum + section.caps.length, 0);
 
   return (
     <div className="space-y-6">
@@ -1394,14 +1415,9 @@ function findCapByRowKey(
   rowKey: string,
   grouped: ReturnType<typeof groupCaps>
 ): CapInfo | null {
-  for (let i = 0; i < grouped.adapter.length; i++) {
-    if (capRowKey(grouped.adapter[i], i) === rowKey) return grouped.adapter[i];
-  }
-  for (let i = 0; i < grouped.collateral.length; i++) {
-    if (capRowKey(grouped.collateral[i], i) === rowKey) return grouped.collateral[i];
-  }
-  for (let i = 0; i < grouped.market.length; i++) {
-    if (capRowKey(grouped.market[i], i) === rowKey) return grouped.market[i];
+  for (const caps of Object.values(grouped)) {
+    const found = caps.find((cap, i) => capRowKey(cap, i) === rowKey);
+    if (found) return found;
   }
   return null;
 }
@@ -1465,6 +1481,21 @@ function buildOverviewAndDeallocate(
   });
 
   for (const adapter of risk.adapters ?? []) {
+    if (isMidnightAdapter(adapter)) {
+      // Shown, not deallocatable here: only repaid loans can be pulled back (docs/midnight-adapter.md).
+      const raw = parseBig(adapter.allocationAssets);
+      totalRaw += raw;
+      overviewSegments.push({
+        key: `midnight-${adapter.adapterAddress}`,
+        label: adapter.adapterLabel,
+        morphoHref: curatorVaultHref(vaultAddress) ? `${curatorVaultHref(vaultAddress)}/allocation` : null,
+        pct: 0,
+        raw,
+        color: BAR_COLORS[1] ?? BAR_COLORS[2],
+      });
+      continue;
+    }
+
     if (isMorphoVaultV2Adapter(adapter)) {
       const booked =
         adapter.bookedAllocationAssets != null

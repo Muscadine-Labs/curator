@@ -27,6 +27,7 @@ Single entry for AI sessions. Deep architecture stays in **`CLAUDE.md`**. This f
 
 | Doc | Role | Edit when |
 |-----|------|-----------|
+| **`docs/midnight-adapter.md`** | Midnight adapter plan and facts | Midnight work |
 | **`TODO.md`** | Intent queue | Starting/finishing work |
 | **`docs/`** | Closed-loop hub + changelog + MCP | Every substantive session |
 | **`AGENTS.md`** | Short invariants contract | Routes, auth, write rules, polling |

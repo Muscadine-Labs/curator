@@ -18,6 +18,7 @@ import { mergeApiOnChainVaultHeaders } from '@/lib/api/response-cache';
 import { logger } from '@/lib/utils/logger';
 import { publicClient } from '@/lib/onchain/client';
 import { vaultV2Abi } from '@/lib/onchain/abis';
+import type { MidnightCapTarget } from '@/lib/morpho/midnight-adapter';
 import { isMarketCap } from '@/lib/morpho/cap-utils';
 import { unauthorizedUnlessAdmin } from '@/lib/auth/require-admin';
 import { isMorphoVaultV2Adapter, mergeUnderlyingVaultInfo } from '@/lib/morpho/vault-v2-adapter';
@@ -129,6 +130,11 @@ export type CapInfo = {
   marketKey?: string | null;
   collateralAddress?: string | null;
   collateralSymbol?: string | null;
+  /** Midnight and unrecognized caps: the cap id and the bytes that hash to it. */
+  capId?: string | null;
+  capIdData?: string | null;
+  /** What a Midnight-only cap limits; null when the bytes are not a known kind. */
+  midnight?: MidnightCapTarget | null;
   /** Full Blue market params from governance (for caps with no current allocation). */
   marketParams?: {
     loanAsset?: { address: string; symbol?: string | null; decimals?: number | null } | null;

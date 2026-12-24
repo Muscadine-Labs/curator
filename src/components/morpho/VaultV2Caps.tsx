@@ -1,5 +1,6 @@
 'use client';
 
+import { withMidnightDurationExposure } from '@/lib/morpho/midnight-adapter';
 import { useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
@@ -93,7 +94,9 @@ export function VaultV2Caps({
   const publicAllocator = data.publicAllocator;
   const hasPublicAllocator = publicAllocator != null;
   const adapterLabels = buildAdapterLabelMap(data.adapters);
-  const grouped = groupCaps(data.caps);
+  const grouped = groupCaps(
+    withMidnightDurationExposure(data.caps, risk?.adapters, Math.floor(Date.now() / 1000))
+  );
   const pendingCount = preloadedPending?.pending?.length ?? 0;
 
   return (
@@ -176,6 +179,32 @@ export function VaultV2Caps({
               showLltv
             />
           ) : null}
+          {grouped.midnightFamily.length > 0 ? (
+            <CapTableSection
+              title="Fixed rate markets"
+              description="Limit lending on one set of Midnight loan terms, across every maturity. Counted at the amount owed at maturity."
+              caps={grouped.midnightFamily}
+              risk={risk}
+              adapterLabels={adapterLabels}
+              assetSymbol={assetSymbol}
+              assetDecimals={assetDecimals}
+              chainId={chainId}
+              totalAssetsUnderlying={totalAssetsUnderlying}
+            />
+          ) : null}
+          {grouped.midnightDuration.length > 0 ? (
+            <CapTableSection
+              title="Fixed rate maturities"
+              description="Limit fixed-rate loans by time left. A 60-day loan counts toward every limit of 60 days or less."
+              caps={grouped.midnightDuration}
+              risk={risk}
+              adapterLabels={adapterLabels}
+              assetSymbol={assetSymbol}
+              assetDecimals={assetDecimals}
+              chainId={chainId}
+              totalAssetsUnderlying={totalAssetsUnderlying}
+            />
+          ) : null}
           {grouped.collateral.length > 0 ? (
             <CapTableSection
               title="Collateral tokens"
@@ -194,6 +223,19 @@ export function VaultV2Caps({
               title="Adapters"
               description="Limit the amount of assets that can be allocated to positions using specific adapters."
               caps={grouped.adapter}
+              risk={risk}
+              adapterLabels={adapterLabels}
+              assetSymbol={assetSymbol}
+              assetDecimals={assetDecimals}
+              chainId={chainId}
+              totalAssetsUnderlying={totalAssetsUnderlying}
+            />
+          ) : null}
+          {grouped.unrecognized.length > 0 ? (
+            <CapTableSection
+              title="Unrecognized"
+              description="Caps this dashboard cannot name. Check them on Morpho Curator."
+              caps={grouped.unrecognized}
               risk={risk}
               adapterLabels={adapterLabels}
               assetSymbol={assetSymbol}
