@@ -360,7 +360,7 @@ Plan, on-chain facts and `idData` layouts: **`docs/midnight-adapter.md`**. Do no
 - Duration caps: `allocation(id)` is **always 0** (the adapter enforces them). Use `withMidnightDurationExposure`; an empty allocation means unknown and shows a dash.
 - Family / duration caps carry `capId` + `capIdData` + `midnight` (`decodeMidnightCapIdData`). `resolveCapIdData` returns the bytes only when they hash to `capId`. Caps nobody can decode are listed as Unrecognized.
 - **Adapter timelocks** (`MidnightAdapterTimelocks` on Timelocks and Sentinel, `midnight-timelocks(.server).ts`): the adapter keeps its own queue (`submit` / `revoke` / `executableAt` on the adapter, roles from the vault). Morpho REST has none of it and Base logs are too many to scan, so submissions come from the Curator Safe's newest 100 executed transactions, and `executableAt` on chain keeps what is pending. A change submitted another way, or before `pendingSince`, is not seen; a failed read is `pendingError`, never "none". Accept and revoke go to the **adapter** (`VaultV2Pending` `adapterAddress`), never the vault.
-- **APY:** the vault's instant APY counts loans at `midnightAdapterApy` on their live value; an unknown rate or unreadable list gives the Morpho 6h average, never 0.
+- **APY:** the vault's instant APY counts loans at `midnightAdapterApy` on their live value; an unknown rate or unreadable list gives the Morpho 6h average, never 0. The Adapters table and Sentinel rate column use the same APY; only `MidnightAdapterPanel` shows the simple fixed rate.
 - **Low cash:** the panel warns when withdrawable liquidity is under `LOW_CASH_FRACTION` (10%) of the vault.
 - Not risk scored: excluded from `vaultRiskScore`, never shown as grade F.
 

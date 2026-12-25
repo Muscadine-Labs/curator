@@ -82,7 +82,7 @@ export function MidnightAdapterPanel({
     >
       <CuratorKvList>
         <CuratorKvRow label="Value now">
-          {amount(adapter.allocationAssets)} · {formatUSD(adapter.allocationUsd, 2)}
+          {amount(adapter.allocationAssets ?? adapter.liveAllocationAssets)} · {formatUSD(adapter.allocationUsd, 2)}
         </CuratorKvRow>
         <CuratorKvRow label="Average rate now">{rate(summary?.apr)}</CuratorKvRow>
         <CuratorKvRow label="Next maturity">

@@ -19,6 +19,7 @@ import { useVaultV2Risk } from '@/lib/hooks/useVaultV2Risk';
 import {
   isMidnightAdapter,
   MIDNIGHT_ADAPTER_LABEL,
+  midnightAdapterApy,
   summarizeMidnightPositions,
 } from '@/lib/morpho/midnight-adapter';
 import { formatMidnightMaturityUtc } from '@/lib/morpho/midnight-format';
@@ -185,8 +186,10 @@ export function VaultV2Adapters({
               });
               const loans = riskAdapter?.midnight?.positions ?? null;
               const midnight = isMidnightAdapter(adapter);
-              const loanSummary = loans ? summarizeMidnightPositions(loans, Math.floor(Date.now() / 1000)) : null;
-              const adapterRate = midnight ? loanSummary?.apr ?? null : summary.rate;
+              const now = Math.floor(Date.now() / 1000);
+              const loanSummary = loans ? summarizeMidnightPositions(loans, now) : null;
+              // An APY like the other rows, not the loans' simple rate.
+              const adapterRate = midnight ? midnightAdapterApy(loans ?? [], now) : summary.rate;
               const cap = data.caps.find(
                 (c) => isAdapterCap(c) && c.adapterAddress?.toLowerCase() === key
               );

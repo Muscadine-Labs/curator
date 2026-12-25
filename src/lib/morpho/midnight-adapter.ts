@@ -173,8 +173,10 @@ export type MidnightAdapterPosition = {
   maturity: number;
   /** What borrowers owe the vault at maturity, raw loan-token units (after pending fees). */
   creditAssets: string;
-  /** Value now, the way the adapter reports `realAssets()`: credit discounted to today. */
-  /** Null when the rate is unknown: never assumed to be the full credit. */
+  /**
+   * Value now, the way the adapter reports `realAssets()`: credit discounted to today. Null when
+   * the rate is unknown: never assumed to be the full credit.
+   */
   valueAssets: string | null;
   valueUsd: number | null;
   /** Simple yearly rate (fraction) locked in at purchase; null when Morpho has none. */

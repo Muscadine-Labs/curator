@@ -11,6 +11,8 @@ Append-only session log. Newest first. Keep entries short; link files.
 - Allocation: cash users can withdraw now (warning under 10% of the vault) and what is due in 30 days.
 - Vault page menu links Morpho Curator.
 - Docs: Midnight links go to markets.morpho.org (links checked, none needed changing).
+- Adapters table and Sentinel show loans as an APY like the variable markets, not their simple rate; an adapter with no loans shows a value of 0, not a dash.
+- Deps: react-query 5.108.10, radix slot 1.5.5 / tabs 1.2.7.
 
 ## 2026-12-25 — Midnight adapter: submit market caps
 

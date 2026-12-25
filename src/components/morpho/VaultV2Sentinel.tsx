@@ -69,7 +69,12 @@ import {
   curatorMidnightMarketHref,
   curatorVaultHref,
 } from '@/lib/morpho/morpho-app-links';
-import { isMidnightAdapter, midnightRepayment, withMidnightDurationExposure } from '@/lib/morpho/midnight-adapter';
+import {
+  isMidnightAdapter,
+  midnightLoanApy,
+  midnightRepayment,
+  withMidnightDurationExposure,
+} from '@/lib/morpho/midnight-adapter';
 import { formatMidnightMaturityUtc, midnightLoanLabel } from '@/lib/morpho/midnight-format';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 import type { CapInfo, VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
@@ -1540,7 +1545,7 @@ function buildOverviewAndDeallocate(
           positionRaw: owed,
           liquidityAssets: loan.repaidAssets == null ? null : parseBig(loan.repaidAssets),
           allocationPct: 0,
-          supplyApy: loan.apr,
+          supplyApy: midnightLoanApy(loan.apr, loan.maturity, Math.floor(Date.now() / 1000)),
           liquidityUsd: null,
           absoluteCap: null,
           relativeCap: null,
