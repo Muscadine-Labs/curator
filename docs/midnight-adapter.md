@@ -70,4 +70,5 @@ App:
 
 - [x] **Submit market caps** (2026-12-25): `MidnightCapForm` on the Caps tab, `midnight-caps.ts`. One vault `multicall` of `submit(increase…Cap)` for the loan terms and the collateral tokens they need, from the Curator Safe or the curator wallet. Terms are used only when they hash to their own market id. **REST returns some markets' collaterals in the wrong order** (34 of 1,834); Midnight keeps them sorted by token address, and the order changes the cap id, so sort before encoding. `market_family_id` in REST is not the cap id. Checked: cap ids equal the adapters' own `ids(market)`; submit, 7 days, accept simulated on Base for 18 loan terms across the three vaults.
 - [ ] Adapter limits: submit and accept.
+- Links: Morpho's app for Midnight is [markets.morpho.org](https://markets.morpho.org/); a market is `https://markets.morpho.org/fixed/{chain}/{marketId}`. app.morpho.org has no page for it. Both repos already link there (`morphoMidnightMarketHref` in Curator, `getMorphoMarketUrl` in the app; checked 2026-12-25).
 - [ ] Buying and selling stays in Morpho's Markets app unless that proves too limited.

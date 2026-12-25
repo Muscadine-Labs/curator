@@ -10,6 +10,7 @@ Append-only session log. Newest first. Keep entries short; link files.
 - Vault APY counts fixed-rate loans instead of falling back to Morpho's 6h average (`midnightAdapterApy`).
 - Allocation: cash users can withdraw now (warning under 10% of the vault) and what is due in 30 days.
 - Vault page menu links Morpho Curator.
+- Docs: Midnight links go to markets.morpho.org (links checked, none needed changing).
 
 ## 2026-12-25 — Midnight adapter: submit market caps
 

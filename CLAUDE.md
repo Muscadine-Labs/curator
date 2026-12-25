@@ -993,6 +993,8 @@ value import bundled the oracle / RPC / history code into `/markets`.
 External app: [Morpho Markets](https://markets.morpho.org/fixed/base/0x549cd072daf99328554f3a6d2d4d6f4a07f1c59369e891e6391946f9cf75f221)
 `https://markets.morpho.org/fixed/{chain}/{marketId}`
 (`morphoMidnightMarketHref`). In-app: `curatorMidnightMarketHref`.
+Every Midnight link out to Morpho uses markets.morpho.org, never app.morpho.org (no `/fixed` route there).
+[Morpho's docs](https://docs.morpho.org/get-started/resources/apps/market) say this app now lists variable rate (Blue) markets too.
 Tenor = remaining time to `maturity`. `/markets` (All products) puts Blue and Midnight
 in one table with one column set. A blank cell means that product has no value
 there: Midnight leaves Liquidity, 6H net APY, and Muscadine blank; Blue
