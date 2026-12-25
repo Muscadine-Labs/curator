@@ -17,7 +17,10 @@ import { formatAllocationTableAmount } from '@/lib/format/allocation-display';
 import { formatPercentage, formatUSD } from '@/lib/format/number';
 import {
   formatDurationDays,
+  LOW_CASH_FRACTION,
+  MIDNIGHT_DUE_SOON_DAYS,
   summarizeMidnightPositions,
+  withdrawableFraction,
 } from '@/lib/morpho/midnight-adapter';
 import { formatMidnightMaturityUtc, midnightLoanLabel } from '@/lib/morpho/midnight-format';
 import { curatorMidnightMarketHref, morphoMidnightMarketHref } from '@/lib/morpho/morpho-app-links';
@@ -50,6 +53,8 @@ export function MidnightAdapterPanel({
   allocators,
   assetSymbol,
   assetDecimals,
+  vaultLiquidity,
+  vaultTotalAssets,
 }: {
   adapter: V2AdapterRiskData;
   vaultAddress: string;
@@ -57,11 +62,16 @@ export function MidnightAdapterPanel({
   allocators: ReadonlyArray<string> | undefined;
   assetSymbol: string;
   assetDecimals: number;
+  /** What users can withdraw from the vault now / its total assets (raw units). */
+  vaultLiquidity?: string | null;
+  vaultTotalAssets?: string | null;
 }) {
   const now = useNowSeconds();
   const positions = adapter.midnight?.positions ?? null;
   const limits = adapter.midnight?.limits ?? null;
   const summary = positions ? summarizeMidnightPositions(positions, now) : null;
+  const cashFraction = withdrawableFraction(vaultLiquidity, vaultTotalAssets);
+  const lowCash = cashFraction !== null && cashFraction < LOW_CASH_FRACTION;
   const amount = (raw: string | null | undefined) =>
     raw ? formatAllocationTableAmount(BigInt(raw), assetSymbol, assetDecimals) : '—';
 
@@ -78,6 +88,13 @@ export function MidnightAdapterPanel({
         <CuratorKvRow label="Next maturity">
           {summary?.nextMaturity ? formatMidnightMaturityUtc(summary.nextMaturity) : '—'}
         </CuratorKvRow>
+        <CuratorKvRow label={`Due in the next ${MIDNIGHT_DUE_SOON_DAYS} days`}>
+          {summary ? amount(summary.dueSoonAssets.toString()) : '—'}
+        </CuratorKvRow>
+        <CuratorKvRow label="Cash users can withdraw now">
+          {amount(vaultLiquidity)}
+          {cashFraction === null ? '' : ` · ${formatPercentage(cashFraction * 100, 1)} of the vault`}
+        </CuratorKvRow>
         {limits ? (
           <CuratorKvRow label="Adapter limits">
             Lowest rate {rate(limits.minBuyRate)}, longest loan{' '}
@@ -86,6 +103,13 @@ export function MidnightAdapterPanel({
           </CuratorKvRow>
         ) : null}
       </CuratorKvList>
+      {lowCash ? (
+        <p className="border-b px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
+          Low cash: users can withdraw less than {formatPercentage(LOW_CASH_FRACTION * 100, 0)} of the vault right now.
+          Money in fixed-rate loans cannot pay withdrawals until it is repaid, so keep more in Idle or liquid markets
+          before lending more.
+        </p>
+      ) : null}
       {positions === null ? (
         <div className="px-4 py-3">
           <CuratorErrorText>Loans could not be loaded. The value above is still read on chain.</CuratorErrorText>

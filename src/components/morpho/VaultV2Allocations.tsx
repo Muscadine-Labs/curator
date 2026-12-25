@@ -142,6 +142,9 @@ interface VaultV2AllocationsProps {
   preloadedData?: VaultV2GovernanceResponse | null;
   /** Preloaded risk data (adapters+markets+allocations). Optional. */
   preloadedRisk?: V2VaultRiskResponse | null;
+  /** What users can withdraw now / total assets (raw units), for the Midnight low-cash warning. */
+  vaultLiquidity?: string | null;
+  vaultTotalAssets?: string | null;
 }
 
 function MorphoAllocationLink({
@@ -471,6 +474,8 @@ export function VaultV2Allocations({
   chainId,
   preloadedData,
   preloadedRisk,
+  vaultLiquidity,
+  vaultTotalAssets,
 }: VaultV2AllocationsProps) {
   const queryClient = useQueryClient();
   const {
@@ -2345,6 +2350,8 @@ export function VaultV2Allocations({
               allocators={governance?.allocators}
               assetSymbol={vaultSymbol}
               assetDecimals={vaultDecimals}
+              vaultLiquidity={vaultLiquidity}
+              vaultTotalAssets={vaultTotalAssets}
             />
           </div>
         ))}

@@ -8,10 +8,13 @@ import {
   decodeMidnightCapIdData,
   decodeMidnightMarketData,
   MIDNIGHT_MARKET_ABI,
+  LOW_CASH_FRACTION,
+  midnightAdapterApy,
   midnightCapLabel,
   midnightPositionValue,
   midnightRepayment,
   summarizeMidnightPositions,
+  withdrawableFraction,
   withMidnightDurationExposure,
   type MidnightAdapterPosition,
 } from './midnight-adapter';
@@ -127,7 +130,19 @@ describe('Midnight loan value', () => {
     expect(s).toMatchObject({ loans: 3, nextMaturity: 300, matured: 1 });
     expect(s.apr).toBeCloseTo((300 * 0.04 + 100 * 0.08) / 500);
     expect(summarizeMidnightPositions([loan('1', null, 500), loan('1', 0.1, 500)], 0).apr).toBeNull();
-    expect(summarizeMidnightPositions([], 0)).toEqual({ loans: 0, apr: null, nextMaturity: null, matured: 0 });
+    expect(summarizeMidnightPositions([], 0)).toEqual({ loans: 0, apr: null, nextMaturity: null, matured: 0, dueSoonAssets: 0n });
+  });
+
+  it('adds up what is due within 30 days, matured loans left out', () => {
+    const day = 86_400;
+    const loan = (creditAssets: string, maturity: number) => ({ creditAssets, valueAssets: '1', apr: 0.05, maturity }) as MidnightAdapterPosition;
+    expect(summarizeMidnightPositions([loan('1', 0), loan('10', 30 * day), loan('100', 31 * day)], 0).dueSoonAssets).toBe(10n);
+  });
+
+  it('works out the withdrawable share, unknown when a figure is missing', () => {
+    expect(withdrawableFraction('5', '100')).toBeLessThan(LOW_CASH_FRACTION);
+    expect(withdrawableFraction('0', '100')).toBe(0);
+    expect([withdrawableFraction(null, '100'), withdrawableFraction('5', '0'), withdrawableFraction('x', '1')]).toEqual([null, null, null]);
   });
 });
 
@@ -239,4 +254,25 @@ it('names the REST adapter kinds', () => {
   expect(adapterTypeName('midnight')).toBe('MidnightAdapter');
   expect(adapterTypeName('midnight_adapter')).toBe('MidnightAdapter');
   expect(adapterTypeName('morpho_market_v1_v2')).toBe('MorphoMarketV1Adapter');
+});
+
+describe('midnightAdapterApy', () => {
+  const YEAR = 31_536_000;
+  const loan = (value: string | null, apr: number | null, maturity: number) => ({ valueAssets: value, apr, maturity });
+
+  it('is how fast the value grows now, weighted by value', () => {
+    // Two values of one loan a day apart give the same yearly rate.
+    const credit = BigInt(10) ** BigInt(18);
+    const [a, b] = [0, 86_400].map((t) => Number(midnightPositionValue(credit, 0.05, YEAR / 2, t)));
+    const measured = Math.expm1((Math.log(b! / a!) * YEAR) / 86_400);
+    expect(midnightAdapterApy([loan('1', 0.05, YEAR / 2)], 43_200)).toBeCloseTo(measured, 6);
+    // A matured loan earns nothing but still weighs in.
+    expect(midnightAdapterApy([loan('1', 0.05, YEAR), loan('3', 0.05, 0)], 10)).toBeCloseTo(Math.expm1(0.05 / 1.05) / 4, 5);
+  });
+
+  it('is unknown, never 0, without loans or with an unknown rate', () => {
+    expect(midnightAdapterApy([], 0)).toBeNull();
+    expect(midnightAdapterApy([loan('1', null, YEAR)], 0)).toBeNull();
+    expect(midnightAdapterApy([loan(null, 0.05, YEAR)], 0)).toBeNull();
+  });
 });

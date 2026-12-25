@@ -1,5 +1,6 @@
 import { encodeAbiParameters, getAddress, parseAbi, type Address, type Hex } from 'viem';
 import { publicClient } from '@/lib/onchain/client';
+import { midnightAdapterAbi } from '@/lib/onchain/midnight-adapter-abi';
 import { getRestToken, toBigInt } from '@/lib/morpho/rest-data';
 import { morphoRestList } from '@/lib/morpho/rest-client';
 import {
@@ -119,13 +120,6 @@ export async function loadMidnightAdapterPositions(
       return diff === 0n ? a.maturity - b.maturity : diff > 0n ? 1 : -1;
     });
 }
-
-const midnightAdapterAbi = parseAbi([
-  'function maxTtm() view returns (uint256)',
-  'function maxMarkets() view returns (uint256)',
-  'function minNetBuyRate() view returns (uint256)',
-  'function maxNetSellRate() view returns (uint256)',
-]);
 
 async function readLimits(adapter: Address): Promise<MidnightAdapterLimits> {
   const read = (functionName: 'maxTtm' | 'maxMarkets' | 'minNetBuyRate' | 'maxNetSellRate') =>

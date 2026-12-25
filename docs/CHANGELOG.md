@@ -4,6 +4,13 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-25 — Midnight adapter: its own timelocks, APY, low cash
+
+- Timelocks and Sentinel show changes pending on the adapter itself, apart from the vault's, with Accept / Revoke by wallet or Safe, plus the adapter's delays. `midnight-timelocks(.server).ts`, `midnight-adapter-abi.ts`, `MidnightAdapterTimelocks`, `GET /api/vaults/[id]/midnight-timelocks`. Source: Curator Safe history, then `executableAt`; a failed read is an error, never "none".
+- Vault APY counts fixed-rate loans instead of falling back to Morpho's 6h average (`midnightAdapterApy`).
+- Allocation: cash users can withdraw now (warning under 10% of the vault) and what is due in 30 days.
+- Vault page menu links Morpho Curator.
+
 ## 2026-12-25 — Midnight adapter: submit market caps
 
 - Caps tab, **Add a fixed-rate market cap** (vaults with a Midnight adapter or a pending cap for one): pick loan terms, enter absolute and relative caps for them and for the collateral tokens they need, submit as one batch from the Curator Safe or curator wallet. `MidnightCapForm`, `midnight-caps.ts`, `midnight-caps.server.ts`.

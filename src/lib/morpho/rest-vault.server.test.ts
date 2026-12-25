@@ -88,3 +88,53 @@ describe('marketSupplyByAdapter', () => {
     ]);
   });
 });
+
+describe('loadRestVaultSnapshot with fixed-rate loans', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearMorphoRestCache();
+  });
+
+  const VAULT = '0x4444444444444444444444444444444444444444';
+  const stub = (positions: () => Response) =>
+    vi.stubGlobal('fetch', async (input: string) => {
+      const { pathname } = new URL(input);
+      if (pathname.startsWith('/v0/midnight/users/')) return positions();
+      const data = pathname.endsWith('/price')
+        ? { price_usd: 1 }
+        : pathname.endsWith('/apy-averages')
+          ? { apy: 0.07 }
+          : pathname.endsWith('/allocations')
+            ? {
+                allocations: [
+                  {
+                    adapter_address: ADAPTER,
+                    adapter_kind: 'midnight',
+                    caps: [{ cap_type: 'adapter', cap_id: '0x1', absolute_cap: '9', allocated_assets: '52', real_assets: '50' }],
+                  },
+                ],
+              }
+            : pathname.endsWith('/state')
+              ? { total_assets: '100', total_supply: '100', withdrawable_assets: '50', idle_assets: '50', share_price_ray: '1' }
+              : pathname.endsWith(`:${VAULT}`)
+                ? {
+                    name: 'V',
+                    symbol: 'V',
+                    asset: { address: USDC, symbol: 'USDC', decimals: 6, name: 'USD Coin' },
+                    performance_fee_wad: '100000000000000000',
+                    management_fee_wad: '0',
+                    liquidity_adapter: null,
+                    liquidity_data: null,
+                  }
+                : [];
+      return Response.json({ data, cursor: null });
+    });
+
+  it('counts the fixed rate in the vault APY, on the money lent', async () => {
+    const maturity = Math.floor(Date.now() / 1000) + 31_536_000;
+    stub(() => Response.json({ data: [{ market_id: '0xaa', maturity, credit: '52', pending_fee: '0', effective_apr: 0.04 }], cursor: null }));
+    const snapshot = await loadRestVaultSnapshot(8453, VAULT);
+    // Half the vault earns e^(4% / 1.04) − 1, less the 10% performance fee.
+    expect(snapshot.netApy).toBeCloseTo(0.5 * Math.expm1(0.04 / 1.04) * 0.9, 6);
+  });
+});

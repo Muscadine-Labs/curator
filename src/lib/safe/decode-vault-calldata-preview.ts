@@ -1,6 +1,7 @@
 import { decodeFunctionData, erc20Abi, getAddress, type Address, type Hex } from 'viem';
 import { decodeMidnightMarketData } from '@/lib/morpho/midnight-adapter';
 import { formatMidnightMaturityUtc } from '@/lib/morpho/midnight-format';
+import { buildMidnightAdapterPreview } from '@/lib/morpho/midnight-timelocks';
 import { isVaultV2PublicAllocatorAddress } from '@/lib/constants/bots';
 import { vaultV2Abi } from '@/lib/onchain/abis';
 import { buildPublicAllocatorCalldataPreview } from '@/lib/onchain/public-allocator-calldata';
@@ -502,6 +503,12 @@ export function resolveSafePendingPreview(tx: SafePendingTransaction): TxPreview
       data: tx.data,
       vaultSymbol: resolveVaultSymbolFromPending(tx),
     });
+  }
+
+  // Before the vault lookup: an adapter change is stored under its vault, but goes to the adapter.
+  if (!getVaultByAddress(tx.to)) {
+    const adapterPreview = buildMidnightAdapterPreview(getAddress(tx.to), tx.data);
+    if (adapterPreview) return adapterPreview;
   }
 
   const vaultAddress = resolveVaultAddressFromPending(tx);

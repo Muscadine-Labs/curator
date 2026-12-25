@@ -3,10 +3,12 @@ import {
   encodeFunctionData,
   getAddress,
   keccak256,
+  type Abi,
   type Address,
   type Hex,
 } from 'viem';
 import { vaultV2Abi } from '@/lib/onchain/abis';
+import { midnightAdapterAbi } from '@/lib/onchain/midnight-adapter-abi';
 import type { CapInfo, VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
 import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
 import type { VaultV2PendingItem } from '@/app/api/vaults/[id]/pending/route';
@@ -21,9 +23,14 @@ import { resolveCapIdData } from '@/lib/morpho/v2-id-data';
 import type { TxPreview, TxPreviewChange } from '@/lib/morpho/tx-preview';
 import { formatVaultV2FunctionTitle } from '@/lib/morpho/vault-v2-timelocks';
 
+/** Name of a pending change, on the vault or on its Midnight adapter. */
+export function pendingItemTitle(item: Pick<VaultV2PendingItem, 'functionName' | 'title'>): string {
+  return item.title ?? formatVaultV2FunctionTitle(item.functionName);
+}
+
 type WriteContractConfig = {
   address: Address;
-  abi: typeof vaultV2Abi;
+  abi: Abi;
   functionName: string;
   args: readonly unknown[];
 };
@@ -32,13 +39,16 @@ function writeConfigFromDataHex(
   vaultAddress: Address | string,
   data: Hex
 ): WriteContractConfig {
-  const decoded = decodeFunctionData({ abi: vaultV2Abi, data });
-  return {
-    address: getAddress(vaultAddress),
-    abi: vaultV2Abi,
-    functionName: decoded.functionName,
-    args: decoded.args,
-  };
+  // The vault, else its Midnight adapter. A function both have has the same signature.
+  for (const abi of [vaultV2Abi, midnightAdapterAbi] as const) {
+    try {
+      const decoded = decodeFunctionData({ abi: abi as Abi, data });
+      return { address: getAddress(vaultAddress), abi: abi as Abi, functionName: decoded.functionName, args: decoded.args ?? [] };
+    } catch {
+      /* not in this ABI */
+    }
+  }
+  throw new Error('Unknown pending call');
 }
 
 function writeConfigFromPendingItem(
@@ -94,9 +104,9 @@ export function buildPendingAcceptCalldata(
   return {
     to: config.address,
     data: encodeFunctionData({
-      abi: vaultV2Abi,
-      functionName: config.functionName as never,
-      args: config.args as never,
+      abi: config.abi,
+      functionName: config.functionName,
+      args: config.args,
     }),
   };
 }
@@ -203,7 +213,7 @@ export function buildPendingAcceptPreview(input: {
   risk?: V2VaultRiskResponse | null;
 }): TxPreview {
   const { item, vaultSymbol, assetSymbol, assetDecimals, governance, risk } = input;
-  const title = `Accept ${formatVaultV2FunctionTitle(item.functionName)}`;
+  const title = `Accept ${pendingItemTitle(item)}`;
   const summary = formatPendingCapSummary({
     item,
     governance,
@@ -250,7 +260,7 @@ export function buildPendingAcceptPreview(input: {
   } else {
     changes.push({
       action: 'accept',
-      label: formatVaultV2FunctionTitle(item.functionName),
+      label: pendingItemTitle(item),
       subtitle: summary,
     });
   }
@@ -258,7 +268,7 @@ export function buildPendingAcceptPreview(input: {
   return {
     title,
     description: vaultSymbol
-      ? `Execute this timelocked ${vaultSymbol} vault change (caps, adapters, roles, fees, …) after the waiting period. Any wallet or multisig may submit the accept transaction.`
+      ? `Execute this timelocked ${vaultSymbol} ${item.title ? 'Midnight adapter change' : 'vault change (caps, adapters, roles, fees, …)'} after the waiting period. Any wallet or multisig may submit the accept transaction.`
       : 'Execute this timelocked vault change after the waiting period. Any wallet or multisig may submit the accept transaction.',
     changes,
     footnote:
@@ -293,7 +303,7 @@ export function buildPendingRevokePreview(input: {
   risk?: V2VaultRiskResponse | null;
 }): TxPreview {
   const { item, vaultSymbol, assetSymbol, assetDecimals, governance, risk } = input;
-  const title = `Revoke ${formatVaultV2FunctionTitle(item.functionName)}`;
+  const title = `Revoke ${pendingItemTitle(item)}`;
   const summary = formatPendingCapSummary({
     item,
     governance,
@@ -310,7 +320,7 @@ export function buildPendingRevokePreview(input: {
     changes: [
       {
         action: 'revoke',
-        label: formatVaultV2FunctionTitle(item.functionName),
+        label: pendingItemTitle(item),
         subtitle: summary,
         before: summary,
         after: 'Cancelled (removed from pending queue)',

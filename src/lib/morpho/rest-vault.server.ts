@@ -32,7 +32,8 @@ import {
   mapWithConcurrency,
   type MarketDetails,
 } from '@/lib/morpho/rest-markets';
-import { decodeMidnightCapIdData } from '@/lib/morpho/midnight-adapter';
+import { decodeMidnightCapIdData, MIDNIGHT_ADAPTER_TYPENAME, midnightAdapterApy } from '@/lib/morpho/midnight-adapter';
+import { loadMidnightAdapterPositions } from '@/lib/morpho/midnight-adapter.server';
 import type { GraphCap } from '@/lib/morpho/vault-v2-governance-map';
 
 /**
@@ -157,24 +158,63 @@ export function marketSupplyByAdapter(
   return [...byAdapter.values()];
 }
 
+const isMidnightKind = (kind: string | null | undefined) => adapterTypeName(kind) === MIDNIGHT_ADAPTER_TYPENAME;
+
+/** A Midnight adapter's value now; its booked allocation is the face value owed at maturity. */
+function midnightHeldRaw(cap: RestCap): bigint {
+  const real = toBigInt(cap.real_assets);
+  return real > BigInt(0) ? real : toBigInt(cap.allocated_assets);
+}
+
 const GRAPH_CAP_TYPE: Record<string, string> = { market_v1: 'MarketV1', collateral: 'Collateral', adapter: 'Adapter' };
 
 function tokenRef(token: RestToken | null, address: string | null) {
   return { address: address ?? '', symbol: token?.symbol ?? null, decimals: token?.decimals ?? null };
 }
 
+/** Money in one Midnight adapter and what it earns now (`apy` null = unknown). */
+type FixedRateHolding = { assets: bigint; apy: number | null };
+
+async function loadFixedRateHoldings(chainId: number, caps: ReturnType<typeof allRestCaps>): Promise<FixedRateHolding[]> {
+  const funded = caps.filter(
+    (cap) => cap.cap_type === 'adapter' && isMidnightKind(cap.adapter_kind) && midnightHeldRaw(cap) > BigInt(0)
+  );
+  return Promise.all(
+    funded.map(async (cap) => {
+      const assets = midnightHeldRaw(cap);
+      if (!cap.adapter_address) return { assets, apy: null };
+      const now = Math.floor(Date.now() / 1000);
+      try {
+        const loans = await loadMidnightAdapterPositions(chainId, cap.adapter_address, () => null, now);
+        return { assets, apy: midnightAdapterApy(loans, now) };
+      } catch (error) {
+        logger.warn('Midnight loans unavailable; the vault APY falls back to the Morpho average', {
+          adapter: cap.adapter_address,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { assets, apy: null };
+      }
+    })
+  );
+}
+
 /**
  * Instant gross APY like Morpho's `netApy` before fees: each funded market's current supply
- * APY weighted by the vault's supply there, over total assets (idle earns nothing). `null`
- * when a funded market's instant APY is unknown (only a 6h average).
+ * APY and each Midnight adapter's fixed rate, weighted by the vault's money there, over total
+ * assets (idle earns nothing). `null` when one of them is unknown (only a 6h average).
  */
 function instantGrossApy(
   supplied: ReadonlyMap<string, bigint>,
   markets: ReadonlyMap<string, MarketDetails>,
+  fixedRate: readonly FixedRateHolding[],
   totalAssets: bigint
 ): number | null {
   if (totalAssets <= BigInt(0)) return null;
   let weighted = 0;
+  for (const { assets, apy } of fixedRate) {
+    if (apy === null) return null;
+    weighted += Number(assets) * apy;
+  }
   for (const [id, amount] of supplied) {
     if (amount <= BigInt(0)) continue;
     const market = markets.get(id);
@@ -377,14 +417,16 @@ async function loadSnapshot(chainId: number, address: string): Promise<RestVault
   const totalAssets = toBigInt(state.total_assets);
   const performanceFee = wadToFraction(vault.performance_fee_wad) ?? 0;
   const managementFee = managementFeePerYear(vault.management_fee_wad);
-  // Money in a Vault V2 or Midnight adapter earns a yield the Blue market math does not cover: then the instant APY is unknown and Morpho's own average is used.
+  // Money in a child vault earns a yield not read here: then the instant APY is unknown and Morpho's
+  // own average is used.
   const fundsOtherAdapter = caps.some(
     (cap) =>
       cap.cap_type === 'adapter' &&
       adapterTypeName(cap.adapter_kind) !== 'MorphoMarketV1Adapter' &&
+      !isMidnightKind(cap.adapter_kind) &&
       capSuppliedRaw(cap) > BigInt(0)
   );
-  const gross = fundsOtherAdapter ? null : instantGrossApy(suppliedByMarket, markets, totalAssets);
+  const gross = fundsOtherAdapter ? null : instantGrossApy(suppliedByMarket, markets, await loadFixedRateHoldings(chainId, caps), totalAssets);
   let netApy = gross === null ? null : gross * (1 - performanceFee) - managementFee;
   if (netApy === null) {
     netApy = await getRestVaultApy(chainId, address, 'six_hours').catch(() => null);

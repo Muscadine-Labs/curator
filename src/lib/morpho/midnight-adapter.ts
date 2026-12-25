@@ -229,6 +229,34 @@ export function midnightPositionValue(
   return (credit * RATE_SCALE) / (RATE_SCALE + growth);
 }
 
+/**
+ * What a loan earns now, as a yearly compounded rate like the variable markets' APY. Its value is
+ * `credit / (1 + rate × time left)`, so it grows at `rate / (1 + rate × time left)`. 0 once matured;
+ * null when the rate is unknown.
+ */
+export function midnightLoanApy(apr: number | null, maturity: number, nowSeconds: number): number | null {
+  const left = maturity - nowSeconds;
+  if (left <= 0) return 0;
+  if (apr === null || !Number.isFinite(apr) || apr < 0) return null;
+  return Math.expm1(apr / (1 + (apr * left) / SECONDS_PER_YEAR));
+}
+
+/** Value-weighted APY of an adapter's loans; null when it has none or one is unknown. */
+export function midnightAdapterApy(
+  loans: ReadonlyArray<{ valueAssets: string | null; apr: number | null; maturity: number }>,
+  nowSeconds: number
+): number | null {
+  let weighted = 0;
+  let total = 0;
+  for (const loan of loans) {
+    const apy = midnightLoanApy(loan.apr, loan.maturity, nowSeconds);
+    if (apy === null || loan.valueAssets === null) return null;
+    weighted += Number(loan.valueAssets) * apy;
+    total += Number(loan.valueAssets);
+  }
+  return total > 0 ? weighted / total : null;
+}
+
 export type MidnightAdapterSummary = {
   loans: number;
   /** Value-weighted fixed rate (fraction); null when nothing is lent or a rate is unknown. */
@@ -237,7 +265,28 @@ export type MidnightAdapterSummary = {
   nextMaturity: number | null;
   /** Loans past maturity: repaid (or overdue) money waiting to be pulled back to the vault. */
   matured: number;
+  /** Owed on loans maturing within `MIDNIGHT_DUE_SOON_DAYS`, matured ones left out. */
+  dueSoonAssets: bigint;
 };
+
+export const MIDNIGHT_DUE_SOON_DAYS = 30;
+
+/** Below this share of the vault, the cash users can withdraw is called low. */
+export const LOW_CASH_FRACTION = 0.1;
+
+/** Withdrawable cash as a share of the vault (0–1); null when either is unknown or the vault is empty. */
+export function withdrawableFraction(
+  liquidity: string | null | undefined,
+  totalAssets: string | null | undefined
+): number | null {
+  if (!liquidity || !totalAssets) return null;
+  try {
+    const total = BigInt(totalAssets);
+    return total > 0n ? Number(BigInt(liquidity)) / Number(total) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function summarizeMidnightPositions(
   positions: readonly MidnightAdapterPosition[],
@@ -248,9 +297,13 @@ export function summarizeMidnightPositions(
   let rateUnknown = false;
   let nextMaturity: number | null = null;
   let matured = 0;
+  let dueSoonAssets = 0n;
   for (const p of positions) {
     if (p.maturity <= nowSeconds) matured += 1;
-    else nextMaturity = nextMaturity === null ? p.maturity : Math.min(nextMaturity, p.maturity);
+    else {
+      nextMaturity = nextMaturity === null ? p.maturity : Math.min(nextMaturity, p.maturity);
+      if (p.maturity - nowSeconds <= MIDNIGHT_DUE_SOON_DAYS * 86_400) dueSoonAssets += BigInt(p.creditAssets);
+    }
     // A matured loan no longer earns.
     const apr = p.maturity > nowSeconds ? p.apr : 0;
     if (apr === null || p.valueAssets === null) rateUnknown = true;
@@ -264,6 +317,7 @@ export function summarizeMidnightPositions(
     apr: weight > 0 && !rateUnknown ? weighted / weight : null,
     nextMaturity,
     matured,
+    dueSoonAssets,
   };
 }
 

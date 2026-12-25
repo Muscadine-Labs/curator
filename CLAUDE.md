@@ -359,6 +359,9 @@ Plan, on-chain facts and `idData` layouts: **`docs/midnight-adapter.md`**. Do no
 - Caps and `allocation(id)` count **face value**; show `realAssets()` as the value (`overlay-v2-onchain-caps.ts`).
 - Duration caps: `allocation(id)` is **always 0** (the adapter enforces them). Use `withMidnightDurationExposure`; an empty allocation means unknown and shows a dash.
 - Family / duration caps carry `capId` + `capIdData` + `midnight` (`decodeMidnightCapIdData`). `resolveCapIdData` returns the bytes only when they hash to `capId`. Caps nobody can decode are listed as Unrecognized.
+- **Adapter timelocks** (`MidnightAdapterTimelocks` on Timelocks and Sentinel, `midnight-timelocks(.server).ts`): the adapter keeps its own queue (`submit` / `revoke` / `executableAt` on the adapter, roles from the vault). Morpho REST has none of it and Base logs are too many to scan, so submissions come from the Curator Safe's newest 100 executed transactions, and `executableAt` on chain keeps what is pending. A change submitted another way, or before `pendingSince`, is not seen; a failed read is `pendingError`, never "none". Accept and revoke go to the **adapter** (`VaultV2Pending` `adapterAddress`), never the vault.
+- **APY:** the vault's instant APY counts loans at `midnightAdapterApy` on their live value; an unknown rate or unreadable list gives the Morpho 6h average, never 0.
+- **Low cash:** the panel warns when withdrawable liquidity is under `LOW_CASH_FRACTION` (10%) of the vault.
 - Not risk scored: excluded from `vaultRiskScore`, never shown as grade F.
 
 ### 3.3 Summary of V1 vs V2
@@ -391,7 +394,7 @@ Query (`useVaultV2Complete` → BFF + on-chain hooks). Keep the `[address]` segm
 and risk change continuously and hooks refetch on tab switch and post-tx.
 
 **Tab order**: Overview → Allocation → Caps → Risk → Timelocks → Sentinel.
-The vault header is the vault name, chain, and a more menu (copy address, Morpho, explorer). Tabs are text links under that header. Pending timelock count is on Timelocks and Sentinel.
+The vault header is the vault name, chain, and a more menu (copy address, Morpho, Morpho Curator, explorer). Tabs are text links under that header. Pending timelock count is on Timelocks and Sentinel.
 Overview holds metrics, fees (incl. Public Allocator fee), risk parameters (max rate, force
 deallocation penalty), roles, gates, and the adapters table, then collapsible activity →
 history (default closed); Risk holds market risk

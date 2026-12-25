@@ -60,9 +60,9 @@ App:
 ## Phase 2: manage it (Curator)
 
 - [x] **Pull repaid money back** (2026-12-25): `deallocate` per loan, wallet or Safe, on Allocation (allocators) and Sentinel (sentinels). Amount = min(market `withdrawable(id)`, the adapter's own credit). Not tied to maturity: early repayments can be pulled back too, and a matured loan may still be unpaid. `data` is the market from Midnight's `toMarket(id)`, used only when it hashes back to the market id. Simulated on a live funded Ethereum vault: the exact repaid amount succeeds from an allocator and a sentinel; one unit more, or any other caller, reverts.
-- [ ] Adapter timelocks: pending changes on the adapter itself (`increaseMaxTtm`, rate limits, `setForceSellable`, …) with revoke. The Timelocks tab only reads the vault.
-- [ ] Warn when cash for withdrawals gets low as loans grow, and list upcoming maturities.
-- [ ] Headline APY: include the fixed rate. Today a vault with a funded Midnight adapter falls back to Morpho's 6-hour average, in both repos.
+- [x] Adapter timelocks: pending changes on the adapter itself (`increaseMaxTtm`, rate limits, `setForceSellable`, …), Accept and Revoke on Timelocks, Revoke on Sentinel, and the adapter's delays. Morpho REST has no adapter queue, so submissions come from the Curator Safe's newest 100 executed transactions (needs `NEXT_PUBLIC_SAFE_API_KEY`) and `executableAt` on chain says which are still pending. Submit → wait → accept, and curator revoke, simulated on Base 2026-12-25.
+- [x] Warn when users can withdraw less than 10% of the vault, and show what is due in the next 30 days (`MidnightAdapterPanel`).
+- [x] Headline APY: include the fixed rate, in both repos. A loan earns `rate / (1 + rate × time left)`, compounded (`midnightAdapterApy`): 5.759% against 5.759% measured from `realAssets()` on a live Ethereum adapter, 2026-12-25. An unreadable loan list or unknown rate still falls back to Morpho's 6-hour average.
 - [ ] Risk grade for a loan: LTV room, oracle freshness, time left, overdue or bad debt.
 - [ ] Allocation history chart: Blue markets only today.
 

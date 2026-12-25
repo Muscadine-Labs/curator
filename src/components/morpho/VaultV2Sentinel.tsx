@@ -30,6 +30,7 @@ import { TransactionButton } from '@/components/TransactionButton';
 import { TxPreviewDialog } from '@/components/morpho/TxPreviewDialog';
 import { formatLltvPill, formatMarketPairLabel } from '@/components/morpho/AllocationListView';
 import { CapLabel } from '@/components/morpho/CapLabel';
+import { MidnightAdapterTimelocks } from '@/components/morpho/MidnightAdapterTimelocks';
 import { VaultV2Pending } from '@/components/morpho/VaultV2Pending';
 import { useVaultV2Governance, vaultV2GovernanceQueryKey } from '@/lib/hooks/useVaultV2Governance';
 import { useVaultV2Risk } from '@/lib/hooks/useVaultV2Risk';
@@ -303,6 +304,16 @@ export function VaultV2Sentinel({
           />
         </div>
       </CuratorPanel>
+
+      <MidnightAdapterTimelocks
+        vaultAddress={vaultAddress}
+        chainId={chainId}
+        governance={governance}
+        vaultPending={preloadedPending}
+        assetSymbol={assetSymbol}
+        assetDecimals={assetDecimals}
+        sentinel
+      />
 
       <DecreaseCapsPanel
         grouped={grouped}
