@@ -26,7 +26,7 @@ Adapter settings: loans up to 200 days, up to 100 markets, lowest rate about 4% 
 ## How it differs from the Blue adapter
 
 - **The vault's `allocate` reverts.** Loans are bought and sold as Midnight offers (allocator, in Morpho's Markets app). So it is never a Rebalance target, and never a liquidity adapter: deposits would revert.
-- **No cash before maturity.** `deallocate(adapter, abi.encode(market), assets)` only returns money borrowers have repaid. `forceDeallocate` means the caller buys the loans at face value, so it is not a cash exit. REST `/withdrawal-options` lists it as `force_deallocatable_assets`; never show that as liquidity.
+- **Cash only as borrowers repay.** `deallocate(adapter, abi.encode(market), assets)` only returns money borrowers have repaid. `forceDeallocate` means the caller buys the loans at face value, so it is not a cash exit. REST `/withdrawal-options` lists it as `force_deallocatable_assets`; never show that as liquidity.
 - **Two amounts.** Caps count **face value** (owed at maturity, booked `allocation(id)`). `realAssets()` is the value today: `credit / (1 + rate × time left)`. Show the value; compare caps with face value.
 - **Duration caps are checked by the adapter, not the vault.** The vault's `allocation(id)` and REST `allocated_assets` for them are **always 0**, also on a funded adapter. Usage comes from the loans (`midnightDurationExposure`).
 
@@ -58,7 +58,7 @@ App:
 
 ## Phase 2: manage it (Curator)
 
-- [ ] **Pull repaid money back**: `deallocate` per matured loan, wallet or Safe, on Allocation and Sentinel. Needed by the first maturity.
+- [x] **Pull repaid money back** (2026-12-25): `deallocate` per loan, wallet or Safe, on Allocation (allocators) and Sentinel (sentinels). Amount = min(market `withdrawable(id)`, the adapter's own credit). Not tied to maturity: early repayments can be pulled back too, and a matured loan may still be unpaid. `data` is the market from Midnight's `toMarket(id)`, used only when it hashes back to the market id. Simulated on a live funded Ethereum vault: the exact repaid amount succeeds from an allocator and a sentinel; one unit more, or any other caller, reverts.
 - [ ] Adapter timelocks: pending changes on the adapter itself (`increaseMaxTtm`, rate limits, `setForceSellable`, …) with revoke. The Timelocks tab only reads the vault.
 - [ ] Warn when cash for withdrawals gets low as loans grow, and list upcoming maturities.
 - [ ] Headline APY: include the fixed rate. Today a vault with a funded Midnight adapter falls back to Morpho's 6-hour average, in both repos.

@@ -1,8 +1,10 @@
 import {
+  concat,
   decodeAbiParameters,
   encodeAbiParameters,
   isAddressEqual,
   keccak256,
+  pad,
   parseAbiParameters,
   zeroAddress,
   type Address,
@@ -157,6 +159,13 @@ export type MidnightAdapterPosition = {
   /** Simple yearly rate (fraction) locked in at purchase; null when Morpho has none. */
   apr: number | null;
   collaterals: Array<{ token: string; symbol: string | null; lltv: string }>;
+  /**
+   * What borrowers have already repaid and the vault can pull back now, before or after maturity
+   * (raw units, read on chain). Null when it could not be read: unknown, never "nothing repaid".
+   */
+  repaidAssets: string | null;
+  /** `deallocate` data for this loan's market; null with `repaidAssets`. */
+  marketData: Hex | null;
 };
 
 /** Adapter settings read on chain; null fields could not be read. */
@@ -235,6 +244,50 @@ export function summarizeMidnightPositions(
     nextMaturity,
     matured,
   };
+}
+
+export const MIDNIGHT_MARKET_ABI = parseAbiParameters([
+  'Market market',
+  'struct Market { uint256 chainId; address midnight; address loanToken; CollateralParams[] collateralParams; uint256 maturity; uint256 rcfThreshold; address enterGate; address liquidatorGate; }',
+  'struct CollateralParams { address token; uint256 lltv; uint256 liquidationCursor; address oracle; }',
+]);
+
+/** Midnight stores each market as contract code at a CREATE2 address (salt 0); this is its prefix. */
+const MARKET_CODE_PREFIX = '0x600b380380600b5f395ff3';
+
+/** Market id of `deallocate` data (`IdLib.toId`), with what the loan is; null for other data. */
+export function decodeMidnightMarketData(
+  data: string
+): { marketId: Hex; maturity: number; collaterals: Array<{ token: string; lltv: string }> } | null {
+  try {
+    const [market] = decodeAbiParameters(MIDNIGHT_MARKET_ABI, data as Hex);
+    if (encodeAbiParameters(MIDNIGHT_MARKET_ABI, [market]).toLowerCase() !== data.toLowerCase()) return null;
+    const maturity = Number(market.maturity);
+    if (!Number.isSafeInteger(maturity)) return null;
+    return {
+      marketId: keccak256(
+        concat(['0xff', market.midnight, pad('0x00', { size: 32 }), keccak256(concat([MARKET_CODE_PREFIX, data as Hex]))])
+      ),
+      maturity,
+      collaterals: market.collateralParams.map((c) => ({ token: c.token, lltv: c.lltv.toString() })),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The `deallocate` arguments that pull a loan's repaid money back to the vault. Null when nothing
+ * is repaid, the amount is unknown, or the data is not this loan's market.
+ */
+export function midnightRepayment(
+  position: Pick<MidnightAdapterPosition, 'marketId' | 'repaidAssets' | 'marketData'>
+): { data: Hex; assets: bigint } | null {
+  if (!position.repaidAssets || !position.marketData) return null;
+  const assets = BigInt(position.repaidAssets);
+  if (assets <= 0n) return null;
+  const market = decodeMidnightMarketData(position.marketData);
+  return market?.marketId === position.marketId.toLowerCase() ? { data: position.marketData, assets } : null;
 }
 
 /** Per-second WAD rate → yearly fraction. */

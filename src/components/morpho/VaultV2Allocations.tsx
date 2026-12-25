@@ -2342,6 +2342,7 @@ export function VaultV2Allocations({
               adapter={adapter}
               vaultAddress={vaultAddress}
               chainId={chainId}
+              allocators={governance?.allocators}
               assetSymbol={vaultSymbol}
               assetDecimals={vaultDecimals}
             />

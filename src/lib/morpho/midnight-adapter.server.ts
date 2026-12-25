@@ -1,8 +1,10 @@
-import { getAddress, parseAbi, type Address } from 'viem';
+import { encodeAbiParameters, getAddress, parseAbi, type Address, type Hex } from 'viem';
 import { publicClient } from '@/lib/onchain/client';
 import { getRestToken, toBigInt } from '@/lib/morpho/rest-data';
 import { morphoRestList } from '@/lib/morpho/rest-client';
 import {
+  decodeMidnightMarketData,
+  MIDNIGHT_MARKET_ABI,
   midnightPositionValue,
   midnightRatePerYear,
   type MidnightAdapterLimits,
@@ -108,6 +110,8 @@ export async function loadMidnightAdapterPositions(
         valueUsd: value === null ? null : usd(value),
         apr,
         collaterals: collaterals.get(marketId.toLowerCase()) ?? [],
+        repaidAssets: null,
+        marketData: null,
       };
     })
     .sort((a, b) => {
@@ -140,6 +144,66 @@ async function readLimits(adapter: Address): Promise<MidnightAdapterLimits> {
   };
 }
 
+const midnightAbi = parseAbi([
+  'struct CollateralParams { address token; uint256 lltv; uint256 liquidationCursor; address oracle; }',
+  'struct Market { uint256 chainId; address midnight; address loanToken; CollateralParams[] collateralParams; uint256 maturity; uint256 rcfThreshold; address enterGate; address liquidatorGate; }',
+  'function midnight() view returns (address)',
+  'function toMarket(bytes32 id) view returns (Market)',
+  'function withdrawable(bytes32 id) view returns (uint128)',
+  'function updatePositionView(Market market, bytes32 id, address user) view returns (uint128 credit, uint128 pendingFee, uint128 accruedFee)',
+]);
+
+/**
+ * Adds what each loan's borrowers have repaid: the smaller of the market's `withdrawable` (shared
+ * by all its lenders) and the adapter's own credit, which is what Midnight's `withdraw` allows. A
+ * loan whose reads fail, or whose market does not hash to its id, keeps `repaidAssets: null`.
+ */
+export async function withRepaidAssets(
+  adapter: Address,
+  positions: MidnightAdapterPosition[],
+  client: Pick<typeof publicClient, 'readContract' | 'multicall'> = publicClient
+): Promise<MidnightAdapterPosition[]> {
+  if (positions.length === 0) return positions;
+  const midnight = await client.readContract({ address: adapter, abi: midnightAbi, functionName: 'midnight' });
+  const ids = positions.map((p) => p.marketId as Hex);
+  const [markets, withdrawable] = await Promise.all([
+    client.multicall({
+      allowFailure: true,
+      contracts: ids.map((id) => ({ address: midnight, abi: midnightAbi, functionName: 'toMarket' as const, args: [id] as const })),
+    }),
+    client.multicall({
+      allowFailure: true,
+      contracts: ids.map((id) => ({ address: midnight, abi: midnightAbi, functionName: 'withdrawable' as const, args: [id] as const })),
+    }),
+  ]);
+  const known = positions.flatMap((p, i) => {
+    const market = markets[i];
+    const cash = withdrawable[i];
+    if (market?.status !== 'success' || cash?.status !== 'success') return [];
+    const data = encodeAbiParameters(MIDNIGHT_MARKET_ABI, [market.result]);
+    if (decodeMidnightMarketData(data)?.marketId !== p.marketId.toLowerCase()) return [];
+    return [{ marketId: p.marketId, market: market.result, cash: cash.result, data }];
+  });
+  const credits = await client.multicall({
+    allowFailure: true,
+    contracts: known.map((k) => ({
+      address: midnight,
+      abi: midnightAbi,
+      functionName: 'updatePositionView' as const,
+      args: [k.market, k.marketId as Hex, adapter] as const,
+    })),
+  });
+  const repaid = new Map(
+    known.flatMap((k, i) => {
+      const credit = credits[i];
+      if (credit?.status !== 'success') return [];
+      const owed = credit.result[0];
+      return [[k.marketId, { repaidAssets: (k.cash < owed ? k.cash : owed).toString(), marketData: k.data }] as const];
+    })
+  );
+  return positions.map((p) => ({ ...p, ...repaid.get(p.marketId) }));
+}
+
 /** Loans and settings of one Midnight adapter. Either half may be null (unknown) on a failed read. */
 export async function loadMidnightAdapterState(
   chainId: number,
@@ -154,7 +218,14 @@ export async function loadMidnightAdapterState(
     return null;
   };
   const [positions, limits] = await Promise.all([
-    loadMidnightAdapterPositions(chainId, adapter, usd).catch(failed('positions')),
+    loadMidnightAdapterPositions(chainId, adapter, usd)
+      .then((loans) =>
+        withRepaidAssets(getAddress(adapter), loans).catch((error) => {
+          failed('repaid amounts')(error);
+          return loans;
+        })
+      )
+      .catch(failed('positions')),
     readLimits(getAddress(adapter)).catch(failed('settings')),
   ]);
   return { positions, limits };

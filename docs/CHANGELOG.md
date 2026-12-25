@@ -4,6 +4,11 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-25 — Midnight adapter: pull repaid money back
+
+- Each fixed-rate loan shows what borrowers have already repaid, with **Pull back** (vault `deallocate`) on Allocation for allocators and a row in Sentinel's Deallocate to idle for sentinels; wallet or Safe.
+- `withRepaidAssets` (`midnight-adapter.server.ts`) reads the amount on chain; `midnightRepayment` refuses data that does not hash to the loan's market id. A failed read is a dash and no button, never 0. Safe previews name the loan and its due date.
+
 ## 2026-12-24 — Midnight adapter, phase 1
 
 - Plan and facts: `docs/midnight-adapter.md`. Curator names the adapter, lists its fixed-rate loans on the Allocation tab (read-only), decodes family and duration caps (Caps, Sentinel, pending) and leaves it out of Rebalance, the liquidity adapter options and the risk grade.

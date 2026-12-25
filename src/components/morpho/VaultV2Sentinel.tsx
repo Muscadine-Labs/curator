@@ -62,8 +62,14 @@ import {
   getTokenDisplayDecimals,
   resolveAssetDecimals,
 } from '@/lib/format/asset-decimals';
-import { marketKeyFromGraphQL, curatorBlueMarketHref, curatorVaultHref } from '@/lib/morpho/morpho-app-links';
-import { isMidnightAdapter, withMidnightDurationExposure } from '@/lib/morpho/midnight-adapter';
+import {
+  marketKeyFromGraphQL,
+  curatorBlueMarketHref,
+  curatorMidnightMarketHref,
+  curatorVaultHref,
+} from '@/lib/morpho/morpho-app-links';
+import { isMidnightAdapter, midnightRepayment, withMidnightDurationExposure } from '@/lib/morpho/midnight-adapter';
+import { formatMidnightMaturityUtc, midnightLoanLabel } from '@/lib/morpho/midnight-format';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 import type { CapInfo, VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
 import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
@@ -124,6 +130,8 @@ type DeallocateRow = {
   absoluteCap: string | null;
   relativeCap: string | null;
   canDeallocate: boolean;
+  /** Fixed-rate loans: `positionRaw` is what is owed at maturity, `liquidityAssets` what is repaid. */
+  loan?: { valueAssets: bigint | null };
 };
 
 type OverviewSegment = {
@@ -1249,7 +1257,7 @@ function DeallocatePanel({
     <div className="space-y-3">
       <CuratorSectionHeader
         title="Deallocate to idle"
-        description="Enter an amount and Deallocate, or Min to fill the withdrawable amount (allocation minus illiquid remainder — same liquidity rule as Allocations Min)."
+        description="Enter an amount and Deallocate, or Min to fill the withdrawable amount (allocation minus illiquid remainder — same liquidity rule as Allocations Min). Fixed-rate loans: only what borrowers have already repaid."
       />
       <CuratorTableShell>
         <Table>
@@ -1300,11 +1308,13 @@ function DeallocatePanel({
                         </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {formatAllocationTableAmount(
-                          row.positionRaw,
-                          assetSymbol,
-                          assetDecimals ?? chainDecimals
-                        )}
+                        {row.loan && row.loan.valueAssets === null
+                          ? '—'
+                          : formatAllocationTableAmount(
+                              row.loan?.valueAssets ?? row.positionRaw,
+                              assetSymbol,
+                              assetDecimals ?? chainDecimals
+                            )}
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-xs">
                         {row.absoluteCap
@@ -1318,7 +1328,13 @@ function DeallocatePanel({
                         {row.supplyApy != null ? formatPercentage(row.supplyApy * 100, 2) : '—'}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {row.liquidityUsd != null ? formatFullUSD(row.liquidityUsd, 2) : '—'}
+                        {row.loan
+                          ? row.liquidityAssets === null
+                            ? '—'
+                            : `${formatAllocationTableAmount(row.liquidityAssets, assetSymbol, assetDecimals ?? chainDecimals)} repaid`
+                          : row.liquidityUsd != null
+                            ? formatFullUSD(row.liquidityUsd, 2)
+                            : '—'}
                       </TableCell>
                       <TableCell>
                         {row.canDeallocate ? (
@@ -1360,7 +1376,13 @@ function DeallocatePanel({
                           )}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
+                          <span className="text-xs text-muted-foreground">
+                            {row.loan
+                              ? row.liquidityAssets === 0n
+                                ? 'Nothing repaid yet'
+                                : 'Repaid amount could not be read'
+                              : '—'}
+                          </span>
                         )}
                       </TableCell>
                     </TableRow>
@@ -1482,7 +1504,6 @@ function buildOverviewAndDeallocate(
 
   for (const adapter of risk.adapters ?? []) {
     if (isMidnightAdapter(adapter)) {
-      // Shown, not deallocatable here: only repaid loans can be pulled back (docs/midnight-adapter.md).
       const raw = parseBig(adapter.allocationAssets);
       totalRaw += raw;
       overviewSegments.push({
@@ -1493,6 +1514,29 @@ function buildOverviewAndDeallocate(
         raw,
         color: BAR_COLORS[1] ?? BAR_COLORS[2],
       });
+      // One row per loan. Only what its borrowers have repaid can be pulled back.
+      for (const loan of adapter.midnight?.positions ?? []) {
+        const repayment = midnightRepayment(loan);
+        const owed = parseBig(loan.creditAssets);
+        deallocateRows.push({
+          key: `midnight-${adapter.adapterAddress}-${loan.marketId}`,
+          label: `${midnightLoanLabel(loan)}, due ${formatMidnightMaturityUtc(loan.maturity)}`,
+          morphoHref: curatorMidnightMarketHref(loan.marketId, chainId, `/vault/${vaultAddress}/sentinel`),
+          lltv: null,
+          adapterAddress: adapter.adapterAddress,
+          idData: repayment?.data ?? '0x',
+          currentRaw: owed,
+          positionRaw: owed,
+          liquidityAssets: loan.repaidAssets == null ? null : parseBig(loan.repaidAssets),
+          allocationPct: 0,
+          supplyApy: loan.apr,
+          liquidityUsd: null,
+          absoluteCap: null,
+          relativeCap: null,
+          canDeallocate: repayment !== null,
+          loan: { valueAssets: loan.valueAssets == null ? null : parseBig(loan.valueAssets) },
+        });
+      }
       continue;
     }
 

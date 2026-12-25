@@ -1,4 +1,6 @@
 import { decodeFunctionData, erc20Abi, getAddress, type Address, type Hex } from 'viem';
+import { decodeMidnightMarketData } from '@/lib/morpho/midnight-adapter';
+import { formatMidnightMaturityUtc } from '@/lib/morpho/midnight-format';
 import { isVaultV2PublicAllocatorAddress } from '@/lib/constants/bots';
 import { vaultV2Abi } from '@/lib/onchain/abis';
 import { buildPublicAllocatorCalldataPreview } from '@/lib/onchain/public-allocator-calldata';
@@ -201,10 +203,13 @@ function changeFromVaultCall(
       };
     }
     case 'deallocate': {
-      const [adapter, , assets] = call.args as [Address, Hex, bigint];
+      const [adapter, data, assets] = call.args as [Address, Hex, bigint];
+      const loan = decodeMidnightMarketData(data);
       return {
         action: 'deallocate',
-        label: `Adapter ${shortAddress(getAddress(adapter))}`,
+        label: loan
+          ? `Repaid fixed-rate loan, due ${formatMidnightMaturityUtc(loan.maturity)}`
+          : `Adapter ${shortAddress(getAddress(adapter))}`,
         subtitle: 'Move to Idle',
         delta: formatAmount(assets, decimals, symbol),
       };

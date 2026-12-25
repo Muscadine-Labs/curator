@@ -353,7 +353,8 @@ Keep **skipping** `MetaMorphoAdapter` (V1 MetaMorpho child).
 
 Plan, on-chain facts and `idData` layouts: **`docs/midnight-adapter.md`**. Do not regress:
 
-- `allocate` reverts and money returns only as borrowers repay, so it is **never** a Rebalance target, a liquidity adapter option, or liquidity. The Allocation tab shows it in a read-only `MidnightAdapterPanel`; planning totals leave it out, the page total includes it.
+- `allocate` reverts and money returns only as borrowers repay, so it is **never** a Rebalance target, a liquidity adapter option, or liquidity. The Allocation tab shows it in `MidnightAdapterPanel`; planning totals leave it out, the page total includes it.
+- The one write is pulling repaid money back to Idle: vault `deallocate` per loan (`MidnightPullBack` for allocators, a Sentinel deallocate row for sentinels). The amount is `repaidAssets` = min(`withdrawable(id)`, the adapter's credit), read on chain by `withRepaidAssets`; null means unknown (dash, no button), and maturity does not mean repaid. Build the call only through `midnightRepayment`, which checks that the market data hashes to the market id.
 - Caps and `allocation(id)` count **face value**; show `realAssets()` as the value (`overlay-v2-onchain-caps.ts`).
 - Duration caps: `allocation(id)` is **always 0** (the adapter enforces them). Use `withMidnightDurationExposure`; an empty allocation means unknown and shows a dash.
 - Family / duration caps carry `capId` + `capIdData` + `midnight` (`decodeMidnightCapIdData`). `resolveCapIdData` returns the bytes only when they hash to `capId`. Caps nobody can decode are listed as Unrecognized.

@@ -11,15 +11,15 @@ import {
   CuratorPanel,
   CuratorTableShell,
 } from '@/components/morpho/CuratorChrome';
+import { MidnightPullBack } from '@/components/morpho/MidnightPullBack';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatAllocationTableAmount } from '@/lib/format/allocation-display';
 import { formatPercentage, formatUSD } from '@/lib/format/number';
 import {
   formatDurationDays,
   summarizeMidnightPositions,
-  type MidnightAdapterPosition,
 } from '@/lib/morpho/midnight-adapter';
-import { formatLltvWad, formatMidnightMaturityUtc } from '@/lib/morpho/midnight-format';
+import { formatMidnightMaturityUtc, midnightLoanLabel } from '@/lib/morpho/midnight-format';
 import { curatorMidnightMarketHref, morphoMidnightMarketHref } from '@/lib/morpho/morpho-app-links';
 
 function useNowSeconds(): number {
@@ -31,13 +31,6 @@ function useNowSeconds(): number {
   return now;
 }
 
-function collateralText(position: MidnightAdapterPosition): string {
-  if (position.collaterals.length === 0) return `${position.marketId.slice(0, 6)}…${position.marketId.slice(-4)}`;
-  return position.collaterals
-    .map((c) => `${c.symbol ?? `${c.token.slice(0, 6)}…${c.token.slice(-4)}`} ${formatLltvWad(c.lltv)}`)
-    .join(' + ');
-}
-
 function dueText(maturity: number, now: number): string {
   if (maturity <= now) return 'Matured';
   const left = maturity - now;
@@ -47,19 +40,21 @@ function dueText(maturity: number, now: number): string {
 const rate = (value: number | null | undefined) => (value == null ? '—' : formatPercentage(value * 100, 2));
 
 /**
- * A Midnight adapter's fixed-rate loans. Read-only: the vault's `allocate` reverts for this
- * adapter, loans are bought and sold as Midnight offers in Morpho's Markets app.
+ * A Midnight adapter's fixed-rate loans. The one write is pulling repaid money back to Idle: the
+ * vault's `allocate` reverts for this adapter, loans are bought and sold in Morpho's Markets app.
  */
 export function MidnightAdapterPanel({
   adapter,
   vaultAddress,
   chainId,
+  allocators,
   assetSymbol,
   assetDecimals,
 }: {
   adapter: V2AdapterRiskData;
   vaultAddress: string;
   chainId: number;
+  allocators: ReadonlyArray<string> | undefined;
   assetSymbol: string;
   assetDecimals: number;
 }) {
@@ -73,7 +68,7 @@ export function MidnightAdapterPanel({
   return (
     <CuratorPanel
       title={adapter.adapterLabel}
-      description="Fixed-rate loans to a set date. Not part of Rebalance: loans are bought and sold in Morpho's Markets app, and the money comes back when borrowers repay."
+      description="Fixed-rate loans to a set date. Not part of Rebalance: loans are bought and sold in Morpho's Markets app, and the money comes back as borrowers repay, sometimes before the due date or after it. Pull back moves what is already repaid to Idle."
     >
       <CuratorKvList>
         <CuratorKvRow label="Value now">
@@ -109,6 +104,7 @@ export function MidnightAdapterPanel({
                 <TableHead className="text-right">Fixed rate</TableHead>
                 <TableHead className="text-right">Value now</TableHead>
                 <TableHead className="text-right">Owed at maturity</TableHead>
+                <TableHead className="text-right">Repaid</TableHead>
                 <TableHead className="text-right">Market</TableHead>
               </TableRow>
             </TableHeader>
@@ -120,7 +116,7 @@ export function MidnightAdapterPanel({
                       href={curatorMidnightMarketHref(p.marketId, chainId, `/vault/${vaultAddress}/allocation`) ?? '#'}
                       className="font-medium text-blue-600 hover:underline dark:text-blue-400"
                     >
-                      {collateralText(p)}
+                      {midnightLoanLabel(p)}
                     </Link>
                   </TableCell>
                   <TableCell>
@@ -130,6 +126,21 @@ export function MidnightAdapterPanel({
                   <TableCell className="text-right tabular-nums">{rate(p.apr)}</TableCell>
                   <TableCell className="text-right tabular-nums">{amount(p.valueAssets)}</TableCell>
                   <TableCell className="text-right tabular-nums">{amount(p.creditAssets)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    <div className="flex items-center justify-end gap-2">
+                      {amount(p.repaidAssets)}
+                      <MidnightPullBack
+                        position={p}
+                        label={`${midnightLoanLabel(p)}, due ${formatMidnightMaturityUtc(p.maturity)}`}
+                        adapterAddress={adapter.adapterAddress}
+                        vaultAddress={vaultAddress}
+                        chainId={chainId}
+                        allocators={allocators}
+                        assetSymbol={assetSymbol}
+                        assetDecimals={assetDecimals}
+                      />
+                    </div>
+                  </TableCell>
                   <TableCell className="text-right">
                     <a
                       href={morphoMidnightMarketHref(p.marketId, chainId) ?? '#'}

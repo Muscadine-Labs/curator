@@ -6,18 +6,24 @@ import { isAdapterCap, isCollateralCap, isMarketCap } from './cap-utils';
 import {
   capIdDataMatches,
   decodeMidnightCapIdData,
+  decodeMidnightMarketData,
+  MIDNIGHT_MARKET_ABI,
   midnightCapLabel,
   midnightPositionValue,
+  midnightRepayment,
   summarizeMidnightPositions,
   withMidnightDurationExposure,
   type MidnightAdapterPosition,
 } from './midnight-adapter';
+import { withRepaidAssets } from './midnight-adapter.server';
 import { adapterTypeName } from './rest-data';
 import { capDisplayLabel, groupCaps } from './v2-cap-format';
 import { encodeAdapterCapIdData, encodeCollateralCapIdData, encodeMarketCapIdData, resolveCapIdData } from './v2-id-data';
 import { capTypeFromIdData } from './vault-v2-pending-decode';
 import { mapCap } from './vault-v2-governance-map';
-import type { Hex } from 'viem';
+import { encodeAbiParameters, encodeFunctionData, type Hex } from 'viem';
+import { vaultV2Abi } from '@/lib/onchain/abis';
+import { buildVaultCalldataPreview } from '@/lib/safe/decode-vault-calldata-preview';
 
 const ADDR = '0x1111111111111111111111111111111111111111';
 const raw = (cap: { cap_id: string; cap_data: string; absolute_cap: string; relative_cap_wad: string; allocated_assets: string }): CapInfo =>
@@ -115,7 +121,7 @@ describe('Midnight loan value', () => {
 
   it('summarizes loans: value-weighted rate, next maturity, matured count', () => {
     const loan = (value: string, apr: number | null, maturity: number): MidnightAdapterPosition => ({
-      marketId: '0x1', maturity, creditAssets: value, valueAssets: value, valueUsd: null, apr, collaterals: [],
+      marketId: '0x1', maturity, creditAssets: value, valueAssets: value, valueUsd: null, apr, collaterals: [], repaidAssets: null, marketData: null,
     });
     const s = summarizeMidnightPositions([loan('300', 0.04, 500), loan('100', 0.08, 300), loan('100', 0.05, 50)], 100);
     expect(s).toMatchObject({ loans: 3, nextMaturity: 300, matured: 1 });
@@ -158,6 +164,74 @@ describe('duration cap use', () => {
     expect(use([{ adapterAddress, midnight: { positions: null, limits: null } }])[3]).toBe('');
     expect(use(null)[3]).toBe('');
     expect(use([])[3]).toBe('0');
+  });
+});
+
+describe('repaid money', () => {
+  // The market of a live loan, as Midnight's `toMarket(id)` returned it (2026-12-25).
+  const m = fixtures.market;
+  const market = {
+    chainId: BigInt(m.chainId),
+    midnight: m.midnight as Hex,
+    loanToken: m.loanToken as Hex,
+    collateralParams: m.collateralParams.map((c) => ({
+      token: c.token as Hex, lltv: BigInt(c.lltv), liquidationCursor: BigInt(c.liquidationCursor), oracle: c.oracle as Hex,
+    })),
+    maturity: BigInt(m.maturity),
+    rcfThreshold: BigInt(m.rcfThreshold),
+    enterGate: m.enterGate as Hex,
+    liquidatorGate: m.liquidatorGate as Hex,
+  };
+  const data = encodeAbiParameters(MIDNIGHT_MARKET_ABI, [market]);
+  const loan = { marketId: m.id, creditAssets: '1000', repaidAssets: null, marketData: null } as MidnightAdapterPosition;
+
+  it("hashes deallocate data to the live market's id", () => {
+    expect(decodeMidnightMarketData(data)).toMatchObject({ marketId: m.id, maturity: 1_801_234_800 });
+    const blue = encodeMarketCapIdData(ADDR, {});
+    for (const other of ['0x', '0x1234', `${data}00`, blue]) expect(decodeMidnightMarketData(other)).toBeNull();
+  });
+
+  it('offers a withdrawal only for a repaid amount on the right market', () => {
+    const at = (over: Partial<MidnightAdapterPosition>) => midnightRepayment({ ...loan, repaidAssets: '5', marketData: data, ...over });
+    expect(at({})).toEqual({ data, assets: 5n });
+    expect(at({ repaidAssets: '0' })).toBeNull();
+    expect(at({ repaidAssets: null })).toBeNull();
+    expect(at({ marketData: null })).toBeNull();
+    expect(at({ marketId: `0x${'1'.repeat(64)}` })).toBeNull();
+  });
+
+  const read = async (over: Record<string, unknown>) => {
+    const values: Record<string, unknown> = { toMarket: market, withdrawable: 700n, updatePositionView: [1000n, 0n, 0n], ...over };
+    const client = {
+      readContract: async () => m.midnight,
+      multicall: async ({ contracts }: { contracts: Array<{ functionName: string }> }) =>
+        contracts.map(({ functionName }) =>
+          values[functionName] === null ? { status: 'failure' } : { status: 'success', result: values[functionName] }
+        ),
+    } as unknown as Parameters<typeof withRepaidAssets>[2];
+    return (await withRepaidAssets(ADDR, [loan], client))[0]!;
+  };
+
+  it("is the market's repaid cash, up to the adapter's own credit", async () => {
+    expect(await read({})).toMatchObject({ repaidAssets: '700', marketData: data });
+    expect(await read({ withdrawable: 5_000n })).toMatchObject({ repaidAssets: '1000' });
+    expect(await read({ withdrawable: 0n })).toMatchObject({ repaidAssets: '0' });
+  });
+
+  it('is unknown, not 0, when a read fails or the market is another one', async () => {
+    for (const over of [
+      { toMarket: null }, { withdrawable: null }, { updatePositionView: null }, { toMarket: { ...market, maturity: 1n } },
+    ]) {
+      expect(await read(over)).toMatchObject({ repaidAssets: null, marketData: null });
+    }
+  });
+
+  it('names the loan in a Safe preview', () => {
+    const call = encodeFunctionData({ abi: vaultV2Abi, functionName: 'deallocate', args: [ADDR, data, 1n] });
+    expect(buildVaultCalldataPreview({ vaultAddress: ADDR, data: call }).changes[0]).toMatchObject({
+      action: 'deallocate',
+      label: 'Repaid fixed-rate loan, due Jan 29, 2027',
+    });
   });
 });
 
