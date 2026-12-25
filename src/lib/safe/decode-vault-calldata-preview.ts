@@ -11,7 +11,7 @@ import {
 } from '@/lib/config/deposit-gates';
 import { getVaultByAddress, getVaultAssetSymbol } from '@/lib/config/vaults';
 import { formatRawTokenAmount } from '@/lib/format/number';
-import { formatCapRelative } from '@/lib/morpho/v2-cap-format';
+import { capNameFromIdData, formatCapRelative } from '@/lib/morpho/v2-cap-format';
 import { resolveAssetDecimals } from '@/lib/format/asset-decimals';
 import { getDefaultSafeTokens, SAFE_AMOUNT_DP } from '@/lib/safe/tokens';
 import type { TxPreview, TxPreviewChange } from '@/lib/morpho/tx-preview';
@@ -21,6 +21,8 @@ import type { SafePendingTransaction, SafeTransactionSource } from '@/lib/safe/t
 type DecodedVaultCall = {
   functionName: string;
   args: readonly unknown[];
+  /** Came wrapped in `submit`: signing starts its timelock, it does not apply yet. */
+  submitted?: boolean;
 };
 
 function shortAddress(address: string): string {
@@ -143,16 +145,16 @@ function flattenVaultCalldata(data: Hex): DecodedVaultCall[] {
   const top = decodeSingleVaultCall(data);
   if (!top) return [];
 
-  if (top.functionName === 'submit') {
-    return [decodeOrMark(top.args[0] as Hex)];
-  }
+  // A submitted call only starts its timelock: decode what it submits, and say so.
+  const unwrapSubmit = (call: DecodedVaultCall): DecodedVaultCall =>
+    call.functionName === 'submit' ? { ...decodeOrMark(call.args[0] as Hex), submitted: true } : call;
 
   if (top.functionName === 'multicall') {
     const inner = top.args[0] as readonly Hex[];
-    return inner.map(decodeOrMark);
+    return inner.map((call) => unwrapSubmit(decodeOrMark(call)));
   }
 
-  return [top];
+  return [unwrapSubmit(top)];
 }
 
 /** Number of calls inside vault calldata that the Vault V2 ABI cannot decode. */
@@ -190,6 +192,21 @@ function changeFromVaultCall(
   decimals: number,
   symbol?: string | null
 ): TxPreviewChange | null {
+  const change = describeVaultCall(call, decimals, symbol);
+  if (!change || !call.submitted) return change;
+  return {
+    ...change,
+    subtitle: [change.subtitle, 'Submitted: applies only after its timelock and an accept']
+      .filter(Boolean)
+      .join(' · '),
+  };
+}
+
+function describeVaultCall(
+  call: DecodedVaultCall,
+  decimals: number,
+  symbol?: string | null
+): TxPreviewChange | null {
   switch (call.functionName) {
     case UNDECODED_CALL:
       return describeUndecodedCall(call.args[0] as Hex);
@@ -215,34 +232,34 @@ function changeFromVaultCall(
       };
     }
     case 'decreaseAbsoluteCap': {
-      const [, newCap] = call.args as [Hex, bigint];
+      const [idData, newCap] = call.args as [Hex, bigint];
       return {
         action: 'decrease_absolute_cap',
-        label: 'Absolute cap',
+        label: capNameFromIdData(idData) ?? 'Absolute cap',
         after: formatAmount(newCap, decimals, symbol),
       };
     }
     case 'decreaseRelativeCap': {
-      const [, newCap] = call.args as [Hex, bigint];
+      const [idData, newCap] = call.args as [Hex, bigint];
       return {
         action: 'decrease_relative_cap',
-        label: 'Relative cap',
+        label: capNameFromIdData(idData) ?? 'Relative cap',
         after: formatCapRelative(newCap.toString()),
       };
     }
     case 'increaseAbsoluteCap': {
-      const [, newCap] = call.args as [Hex, bigint];
+      const [idData, newCap] = call.args as [Hex, bigint];
       return {
         action: 'increase_absolute_cap',
-        label: 'Absolute cap',
+        label: capNameFromIdData(idData) ?? 'Absolute cap',
         after: formatAmount(newCap, decimals, symbol),
       };
     }
     case 'increaseRelativeCap': {
-      const [, newCap] = call.args as [Hex, bigint];
+      const [idData, newCap] = call.args as [Hex, bigint];
       return {
         action: 'increase_relative_cap',
-        label: 'Relative cap',
+        label: capNameFromIdData(idData) ?? 'Relative cap',
         after: formatCapRelative(newCap.toString()),
       };
     }
@@ -269,6 +286,7 @@ function changeFromVaultCall(
 
 function previewTitle(calls: DecodedVaultCall[]): string {
   if (calls.length === 0) return 'Vault transaction';
+  if (calls.every((call) => call.submitted)) return 'Submit timelocked vault changes';
   if (calls.length > 1) return 'Vault batched transaction';
   const name = calls[0]!.functionName;
   if (name === 'allocate' || name === 'deallocate') return 'Vault allocation change';
@@ -590,6 +608,10 @@ export function inferVaultSourceFromCalldata(
 ): SafeTransactionSource {
   const calls = flattenVaultCalldata(data);
   const vault = getAddress(vaultAddress);
+
+  if (calls.length > 0 && calls.every((c) => c.submitted)) {
+    return { type: 'curator', action: 'submit', vaultAddress: vault };
+  }
 
   if (calls.some((c) => c.functionName === 'revoke')) {
     return {

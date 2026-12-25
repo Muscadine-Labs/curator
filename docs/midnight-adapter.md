@@ -18,7 +18,8 @@ Nothing takes effect until someone accepts each pending action (Timelocks tab).
 **Before the first loan:**
 
 - [ ] Accept the allocator role, `addAdapter`, and the adapter and duration caps.
-- [ ] **Submit fixed-rate market (family) caps.** None is pending, and a loan needs a positive cap on its adapter, its loan terms, each collateral token, and every duration it reaches. Until a family cap clears the timelock the adapter cannot lend. Collateral caps are shared with Blue, so only new tokens need one.
+- [ ] **Submit fixed-rate market (family) caps** (Caps tab, **Add a fixed-rate market cap**). None is pending, the timelock is 7 days, and a loan needs a positive cap on its adapter, its loan terms, each collateral token, and every duration it reaches. Until a family cap is accepted the adapter cannot lend.
+- [ ] **Include the loan token's own collateral cap.** Most listed loans also accept the loan token as collateral (USDC 98% on a USDC loan), and no vault had a cap on it on 2026-12-25. The form asks for it.
 - [ ] Check the mpWETH 30-day cap: 5 WETH, above the adapter cap of 1 WETH and the 1 WETH caps on shorter durations. Harmless (the adapter cap binds), but it looks like a typo.
 
 Adapter settings: loans up to 200 days, up to 100 markets, lowest rate about 4% (USDC) and 1% (WETH), highest sell rate 0. The duration cap tiers are 3, 7, 14, 30, 60, 90, 180 and 365 days; with a 200-day limit the 365-day tier can never be reached.
@@ -67,6 +68,6 @@ App:
 
 ## Phase 3: set it up (Curator)
 
-- [ ] Build and submit family caps from a Midnight market (exact `idData`, Curator Safe).
+- [x] **Submit market caps** (2026-12-25): `MidnightCapForm` on the Caps tab, `midnight-caps.ts`. One vault `multicall` of `submit(increase…Cap)` for the loan terms and the collateral tokens they need, from the Curator Safe or the curator wallet. Terms are used only when they hash to their own market id. **REST returns some markets' collaterals in the wrong order** (34 of 1,834); Midnight keeps them sorted by token address, and the order changes the cap id, so sort before encoding. `market_family_id` in REST is not the cap id. Checked: cap ids equal the adapters' own `ids(market)`; submit, 7 days, accept simulated on Base for 18 loan terms across the three vaults.
 - [ ] Adapter limits: submit and accept.
 - [ ] Buying and selling stays in Morpho's Markets app unless that proves too limited.

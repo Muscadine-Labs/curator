@@ -28,6 +28,8 @@ import {
   absoluteCapUtilizationPercent,
   relativeCapUtilizationPercent,
 } from '@/lib/morpho/v2-cap-format';
+import { MidnightCapForm } from '@/components/morpho/MidnightCapForm';
+import { vaultUsesMidnight } from '@/lib/morpho/midnight-caps';
 import { PublicAllocatorCaps } from '@/components/morpho/PublicAllocatorCaps';
 import { formatMaxRateApr } from '@/lib/morpho/vault-v2-api';
 import type { CapInfo, VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
@@ -128,6 +130,17 @@ export function VaultV2Caps({
           embedded
           compactEmbedded
           allowAccept
+        />
+      ) : null}
+
+      {assetDecimals != null && vaultUsesMidnight(data, preloadedPending?.pending) ? (
+        <MidnightCapForm
+          vaultAddress={vaultAddress}
+          chainId={chainId}
+          curator={data.curator}
+          pending={preloadedPending?.pending ?? null}
+          assetSymbol={assetSymbol}
+          assetDecimals={assetDecimals}
         />
       ) : null}
 

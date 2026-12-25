@@ -159,6 +159,20 @@ export const v2WriteConfigs = {
     args: [calls] as const,
   }),
 
+  /** `submit` of a cap increase, for a `multicall`. It applies after its timelock and an accept. */
+  encodeSubmitCapIncrease: (kind: 'absolute' | 'relative', idData: Hex, newCap: bigint): Hex =>
+    encodeFunctionData({
+      abi: vaultV2Abi,
+      functionName: 'submit',
+      args: [
+        encodeFunctionData({
+          abi: vaultV2Abi,
+          functionName: kind === 'absolute' ? 'increaseAbsoluteCap' : 'increaseRelativeCap',
+          args: [idData, newCap],
+        }),
+      ],
+    }),
+
   encodeAllocate: (adapter: Address, data: Hex, assets: bigint): Hex =>
     encodeFunctionData({ abi: vaultV2Abi, functionName: 'allocate', args: [adapter, data, assets] }),
 

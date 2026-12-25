@@ -1,3 +1,4 @@
+import { decodeAbiParameters, type Hex } from 'viem';
 import { formatRawTokenAmount } from '@/lib/format/number';
 import { formatRelativeCapWad } from '@/lib/morpho/vault-v2-api';
 import {
@@ -11,7 +12,7 @@ import {
   isMidnightDurationCap,
   isMidnightFamilyCap,
 } from '@/lib/morpho/cap-utils';
-import { isMidnightAdapter, midnightCapLabel, MIDNIGHT_ADAPTER_LABEL } from '@/lib/morpho/midnight-adapter';
+import { MIDNIGHT_ADAPTER_LABEL, decodeMidnightCapIdData, isMidnightAdapter, midnightCapLabel } from '@/lib/morpho/midnight-adapter';
 import {
   isMorphoVaultV2Adapter,
   underlyingVaultLabel,
@@ -309,4 +310,23 @@ export function capRowKey(cap: CapInfo, index: number): string {
     cap.relativeCap,
     String(index),
   ].join('|');
+}
+
+function shortCapAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+/** What a cap limits, from its own idData; null when this dashboard cannot name it. */
+export function capNameFromIdData(idData: string): string | null {
+  const midnight = decodeMidnightCapIdData(idData);
+  if (midnight) return midnightCapLabel(midnight);
+  try {
+    const [tag, address] = decodeAbiParameters([{ type: 'string' }, { type: 'address' }], idData as Hex);
+    if (tag === 'collateralToken') return `Collateral ${shortCapAddress(address)}`;
+    if (tag === 'this') return `Adapter ${shortCapAddress(address)}`;
+    if (tag === 'this/marketParams') return `Market on adapter ${shortCapAddress(address)}`;
+  } catch {
+    /* not a known cap */
+  }
+  return null;
 }

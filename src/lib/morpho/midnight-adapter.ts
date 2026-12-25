@@ -106,6 +106,27 @@ export function decodeMidnightCapIdData(idData: string): MidnightCapTarget | nul
   return null;
 }
 
+/** Family cap idData for one set of loan terms. The collateral order is the market's own. */
+export function encodeMidnightFamilyCapIdData(terms: {
+  collaterals: ReadonlyArray<Pick<MidnightFamilyCollateral, 'token' | 'lltv' | 'liquidationCursor' | 'oracle'>>;
+  rcfThreshold: string;
+  liquidatorGate: string;
+  enterGate: string;
+}): Hex {
+  return encodeAbiParameters(FAMILY_ABI, [
+    FAMILY_TAG,
+    terms.collaterals.map((c) => ({
+      token: c.token as Address,
+      lltv: BigInt(c.lltv),
+      liquidationCursor: BigInt(c.liquidationCursor),
+      oracle: c.oracle as Address,
+    })),
+    BigInt(terms.rcfThreshold),
+    terms.liquidatorGate as Address,
+    terms.enterGate as Address,
+  ]);
+}
+
 /** True when `idData` hashes to `capId`: only then may it be sent to the vault. */
 export function capIdDataMatches(idData: string, capId: string): boolean {
   try {

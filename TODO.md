@@ -4,7 +4,7 @@ Running task list for agents and humans. Work **Today** top-to-bottom unless dir
 
 ## Today
 
-- **Midnight adapter** (USDC Prime, USDC Frontier, WETH Prime; caps executable Dec 25, 2026 from 15:50 UTC). Showing it is done. Pulling repaid money back is done. Next: submit fixed-rate market caps (none is pending, so it cannot lend yet). Plan: `docs/midnight-adapter.md`.
+- **Midnight adapter** (USDC Prime, USDC Frontier, WETH Prime; caps executable Dec 25, 2026 from 15:50 UTC). Showing it is done. Pulling repaid money back is done. Submitting fixed-rate market caps is built (Caps tab); none has been submitted yet, and the timelock is 7 days, so the vaults cannot lend until then. Plan: `docs/midnight-adapter.md`.
 
 - **Watch Morpho `inception` sampling.** It turns monthly for older history (2024 vaults and markets are already monthly). The treasury statement, vault history and Allocation history assume daily points. Check point spacing on mvUSDC V1 and the V2 vaults now and then (still daily 2026-12-24); see `docs/morpho-rest-migration.md` (History sampling).
 

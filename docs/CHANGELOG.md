@@ -4,6 +4,12 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-25 — Midnight adapter: submit market caps
+
+- Caps tab, **Add a fixed-rate market cap** (vaults with a Midnight adapter or a pending cap for one): pick loan terms, enter absolute and relative caps for them and for the collateral tokens they need, submit as one batch from the Curator Safe or curator wallet. `MidnightCapForm`, `midnight-caps.ts`, `midnight-caps.server.ts`.
+- Morpho REST returns some markets' collaterals out of order, which would give a cap that never matches a loan: sorted, and every market is checked against its own id.
+- Safe previews and pending changes name each cap from its bytes, and say a submitted change only starts its timelock (also inside a `multicall`).
+
 ## 2026-12-25 — Midnight adapter: pull repaid money back
 
 - Each fixed-rate loan shows what borrowers have already repaid, with **Pull back** (vault `deallocate`) on Allocation for allocators and a row in Sentinel's Deallocate to idle for sentinels; wallet or Safe.
