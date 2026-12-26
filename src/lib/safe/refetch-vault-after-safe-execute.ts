@@ -58,6 +58,8 @@ const VAULT_QUERY_PREFIXES = [
   'vault-v2-risk',
   vaultV2GovernanceQueryKey(null)[0],
   'vault-v2-pending',
+  'midnight-cap-options',
+  'midnight-timelocks',
   'vault-activity',
   'vault',
 ] as const;

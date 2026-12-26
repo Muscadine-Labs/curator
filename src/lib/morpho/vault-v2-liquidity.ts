@@ -9,6 +9,7 @@ import {
 } from '@/lib/morpho/v2-id-data';
 import { formatMarketPairLabel, formatLltvPill } from '@/components/morpho/AllocationListView';
 import { marketKeyFromGraphQL, morphoMarketHref } from '@/lib/morpho/morpho-app-links';
+import { isMidnightAdapter } from '@/lib/morpho/midnight-adapter';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 import { EMPTY_ADAPTER_DATA } from '@/lib/morpho/v2-id-data';
 
@@ -185,7 +186,9 @@ const IDLE_ADAPTER = zeroAddress;
  * the liquidity target is then one of those adapters or idle, not a market.
  */
 export function usesVaultLiquidityTargets(risk: Pick<V2VaultRiskResponse, 'adapters'>): boolean {
-  const adapters = risk.adapters ?? [];
+  // A Midnight adapter can never be the liquidity adapter (deposits would revert), so it does not
+  // decide which targets are offered.
+  const adapters = (risk.adapters ?? []).filter((adapter) => !isMidnightAdapter(adapter));
   return adapters.length > 0 && adapters.every((adapter) => isMorphoVaultV2Adapter(adapter));
 }
 

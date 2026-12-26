@@ -1,6 +1,6 @@
 /**
  * Morpho Midnight markets via REST.
- * GraphQL (`api.morpho.org/graphql`) is Blue-only — Midnight is not in that schema.
+ * Midnight is REST-only (`/v0/midnight/*`); daily loan-token USD comes from DefiLlama.
  * Docs: https://docs.morpho.org/developers/api/morpho-midnight/
  */
 import { API_CACHE_MAX_AGE_MS } from '@/lib/api/response-cache';
@@ -15,9 +15,8 @@ import {
 import { bigintRatio } from '@/lib/format/bigint-ratio';
 import { logger } from '@/lib/utils/logger';
 import { AppError } from '@/lib/utils/error-handler';
-import { gql } from 'graphql-request';
 import { formatUnits, type Address } from 'viem';
-import { morphoGraphQLClient } from '@/lib/morpho/graphql-client';
+import { fetchDailyPricesUsd } from '@/lib/defillama/historical-prices';
 import { formatLltvWad, selectMidnightCollaterals } from '@/lib/morpho/midnight-format';
 
 
@@ -174,11 +173,14 @@ function wadToRatio(wad: string | null | undefined): number | null {
   }
 }
 
-type MidnightMarketRow = {
+export type MidnightMarketRow = {
   chain_id?: number;
   market_id?: string;
   loan_token?: string;
   maturity?: number | string;
+  rcf_threshold?: string;
+  enter_gate?: string;
+  liquidator_gate?: string;
   total_units?: string;
   listed?: boolean | null;
   collaterals?: MidnightBookCollateral[];
@@ -228,9 +230,10 @@ export type MidnightMarketList = {
   warning: string | null;
 };
 
-export async function fetchMidnightMarkets(
-  chainId: number = BASE_CHAIN_ID
-): Promise<MidnightMarketList> {
+/** Every market row, largest first. `truncated` when the page cap cut the list. */
+export async function fetchMidnightMarketRows(
+  chainId: number
+): Promise<{ rows: MidnightMarketRow[]; truncated: boolean }> {
   const rows: MidnightMarketRow[] = [];
   let cursor: string | null = null;
   for (let i = 0; i < MIDNIGHT_MARKETS_MAX_PAGES; i += 1) {
@@ -239,9 +242,16 @@ export async function fetchMidnightMarkets(
     cursor = page.cursor ?? null;
     if (!cursor) break;
   }
+  if (cursor) logger.warn('Midnight market list exceeded page cap', { chainId, rows: rows.length });
+  return { rows, truncated: cursor !== null };
+}
+
+export async function fetchMidnightMarkets(
+  chainId: number = BASE_CHAIN_ID
+): Promise<MidnightMarketList> {
+  const { rows, truncated } = await fetchMidnightMarketRows(chainId);
   let warning: string | null = null;
-  if (cursor) {
-    logger.warn('Midnight market list exceeded page cap', { chainId, rows: rows.length });
+  if (truncated) {
     warning = `Showing the first ${rows.length.toLocaleString('en-US')} Midnight markets by size; smaller ones are not listed.`;
   }
 
@@ -828,17 +838,6 @@ type MidnightTransactionsPage = {
  */
 const HISTORY_BUDGET_MS = 20_000;
 
-const LOAN_PRICE_HISTORY_QUERY = gql`
-  query MidnightLoanPriceHistory($address: String!, $chainId: Int!, $since: Int!) {
-    assetByAddress(address: $address, chainId: $chainId) {
-      historicalPriceUsd(options: { interval: DAY, startTimestamp: $since }) {
-        x
-        y
-      }
-    }
-  }
-`;
-
 /**
  * Runs after history paging (it needs the loan token), so it gets a short cap:
  * paging's 20s budget + this must stay inside the 40s cache-loader timeout.
@@ -860,17 +859,10 @@ async function fetchLoanPriceByDay(
         LOAN_PRICE_HISTORY_TIMEOUT_MS
       );
     });
-    const data = await Promise.race([
-      morphoGraphQLClient.request<{
-        assetByAddress?: {
-          historicalPriceUsd?: Array<{ x: number; y: number | null }> | null;
-        } | null;
-      }>(LOAN_PRICE_HISTORY_QUERY, { address, chainId, since: sinceSec }),
-      timeout,
-    ]).finally(() => clearTimeout(timer));
-    for (const point of data.assetByAddress?.historicalPriceUsd ?? []) {
-      if (point.y != null && Number.isFinite(point.y)) out.set(utcDay(point.x), point.y);
-    }
+    const prices = await Promise.race([fetchDailyPricesUsd(chainId, address, sinceSec), timeout]).finally(() =>
+      clearTimeout(timer)
+    );
+    for (const [day, price] of prices) out.set(utcDay(day), price);
   } catch (error) {
     logger.warn('Midnight loan price history failed', { address, error });
   }

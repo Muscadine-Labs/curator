@@ -533,7 +533,7 @@ function parseCapBigInt(value: string | null | undefined): bigint | null {
   }
 }
 
-export type CapIdKind = 'adapter' | 'collateral' | 'market';
+export type CapIdKind = 'adapter' | 'collateral' | 'market' | 'other';
 
 export type CapIdState = {
   id: string;
@@ -547,7 +547,7 @@ export function capKindForCap(cap: CapInfo): CapIdKind {
   if (isAdapterCap(cap)) return 'adapter';
   if (isCollateralCap(cap)) return 'collateral';
   if (isMarketCap(cap)) return 'market';
-  return 'adapter';
+  return 'other';
 }
 
 /** On-chain cap snapshot keyed by keccak256(idData). */

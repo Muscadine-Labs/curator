@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getVaultByAddress, vaultDisplayName } from '@/lib/config/vaults';
-import { BPS_PER_ONE, GRAPHQL_FIRST_LIMIT } from '@/lib/constants';
+import { BPS_PER_ONE } from '@/lib/constants';
 import { handleApiError, AppError } from '@/lib/utils/error-handler';
 import { createRateLimitMiddleware, RATE_LIMIT_REQUESTS_PER_MINUTE, MINUTE_MS } from '@/lib/utils/rate-limit';
-import { morphoGraphQLClient } from '@/lib/morpho/graphql-client';
-import { gql } from 'graphql-request';
+import { loadRestVaultSnapshot, type RestVaultSnapshot } from '@/lib/morpho/rest-vault.server';
 import { getAddress, isAddress } from 'viem';
 import { logger } from '@/lib/utils/logger';
 import { buildVaultAnalytics } from '@/lib/morpho/vault-analytics';
@@ -12,10 +11,6 @@ import { mapCap } from '@/lib/morpho/vault-v2-governance-map';
 import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
 import { mergeApiCacheHeaders } from '@/lib/api/response-cache';
 import { unauthorizedUnlessAdmin } from '@/lib/auth/require-admin';
-
-type VaultDetailQueryResponse = {
-  vaultV2ByAddress?: V2VaultGraphQL | null;
-};
 
 type V2VaultGraphQL = {
   address?: string;
@@ -46,86 +41,48 @@ type V2VaultGraphQL = {
   maxApy?: number | null;
   apy?: number | null;
   netApy?: number | null;
-  netApyExcludingRewards?: number | null;
   avgNetApy?: number | null;
-  rewards?: Array<{
-    asset?: { address?: string; chain?: { id?: number } | null } | null;
-    supplyApr?: number | null;
-  }>;
   positions?: {
     items?: Array<{ user?: { address?: string | null } | null } | null> | null;
   } | null;
 };
 
-const VAULT_V2_DETAIL_QUERY = gql`
-  query VaultV2Detail($address: String!, $chainId: Int!) {
-    vaultV2ByAddress(address: $address, chainId: $chainId) {
-      address
-      name
-      symbol
-      listed
-      metadata {
-        description
-        image
-      }
-      asset { address symbol decimals }
-      curator { address }
-      owner { address }
-      totalAssets
-      totalAssetsUsd
-      totalSupply
-      idleAssets
-      idleAssetsUsd
-      liquidity
-      liquidityUsd
-      performanceFee
-      managementFee
-      maxApy
-      avgNetApy
-      apy
-      netApy
-      netApyExcludingRewards
-      warnings { type level }
-      caps {
-        items {
-          type
-          absoluteCap
-          relativeCap
-          allocation
-          data {
-            __typename
-            ... on AdapterCapData { adapterAddress }
-            ... on MarketV1CapData {
-              adapterAddress
-              market { marketId }
-            }
-          }
-        }
-      }
-      rewards {
-        asset { address chain { id } }
-        supplyApr
-      }
-      positions(first: ${GRAPHQL_FIRST_LIMIT}) {
-        items { user { address } }
-      }
-    }
-  }
-`;
+/** The detail fields, from the shared REST vault snapshot (GraphQL-shaped for the mapper). */
+function detailFromSnapshot(snap: RestVaultSnapshot): V2VaultGraphQL {
+  return {
+    address: snap.address,
+    name: snap.vault.name,
+    symbol: snap.vault.symbol,
+    // `listed` = membership in REST `/v0/vaults-v2`. Not in Morpho REST: `warnings`, `metadata`.
+    listed: snap.listed,
+    warnings: [],
+    metadata: null,
+    asset: { address: snap.vault.asset.address, symbol: snap.vault.asset.symbol ?? undefined, decimals: snap.vault.asset.decimals },
+    curator: { address: snap.vault.curator },
+    owner: { address: snap.vault.owner },
+    totalAssetsUsd: snap.totalAssetsUsd,
+    idleAssets: snap.idleAssets,
+    idleAssetsUsd: snap.idleAssetsUsd,
+    totalAssets: snap.totalAssets,
+    liquidity: snap.liquidity,
+    liquidityUsd: snap.liquidityUsd,
+    performanceFee: snap.performanceFee,
+    managementFee: snap.managementFee,
+    caps: { items: snap.caps },
+    maxApy: null,
+    apy: snap.grossApy,
+    netApy: snap.netApy,
+    avgNetApy: snap.netApy,
+  };
+}
 
 function mapV2VaultDetail(
   mv: V2VaultGraphQL,
   cfg: ReturnType<typeof getVaultByAddress>,
   address: string
 ) {
-  const positions = (mv.positions?.items ?? []).filter(
-    (p): p is { user: { address: string } } =>
-      p !== null && p?.user?.address !== undefined && p.user.address !== null
-  );
-
-  const depositors = new Set(
-    positions.map((p) => p.user.address.toLowerCase())
-  ).size;
+  // Depositor count needs a vault-wide holder list, which Morpho REST does not have.
+  const depositors = null;
 
   const tvlUsd = mv.totalAssetsUsd ?? null;
   const apyPct =
@@ -205,8 +162,6 @@ function mapV2VaultDetail(
           : mv.avgNetApy != null
             ? mv.avgNetApy * 100
             : null,
-      netApyWithoutRewards:
-        mv.netApyExcludingRewards != null ? mv.netApyExcludingRewards * 100 : null,
       avgApy: mv.avgNetApy != null ? mv.avgNetApy * 100 : null,
       avgNetApy: mv.avgNetApy != null ? mv.avgNetApy * 100 : null,
       dailyApy: null,
@@ -217,12 +172,6 @@ function mapV2VaultDetail(
       monthlyNetApy: null,
       underlyingYieldApr: null,
     },
-    rewards: (mv.rewards ?? []).map((r) => ({
-      assetAddress: r.asset?.address ?? '',
-      chainId: r.asset?.chain?.id ?? null,
-      supplyApr: r.supplyApr != null ? r.supplyApr * 100 : null,
-      yearlySupplyTokens: null,
-    })),
     allocation: [],
     queues: { supplyQueueIndex: null, withdrawQueueIndex: null },
     warnings,
@@ -292,75 +241,17 @@ export async function GET(
       throw new AppError('Vault not found', 404, 'VAULT_NOT_FOUND');
     }
 
-    const variables = { address, chainId: cfg.chainId };
-
-    let data: VaultDetailQueryResponse;
-
+    let vaultData: V2VaultGraphQL;
     try {
-      data = await morphoGraphQLClient.request<VaultDetailQueryResponse>(
-        VAULT_V2_DETAIL_QUERY,
-        variables
-      );
-      if (data.vaultV2ByAddress) {
-        logger.debug('V2 vault data found', {
-          address: cfg.address,
-          name: data.vaultV2ByAddress.name,
-          totalAssetsUsd: data.vaultV2ByAddress.totalAssetsUsd,
-          avgNetApy: data.vaultV2ByAddress.avgNetApy,
-        });
-      }
-    } catch (graphqlError) {
+      vaultData = detailFromSnapshot(await loadRestVaultSnapshot(cfg.chainId, address));
+    } catch (restError) {
       logger.error(
-        'GraphQL query failed for v2 vault',
-        graphqlError instanceof Error ? graphqlError : new Error(String(graphqlError)),
+        'Morpho REST read failed for v2 vault',
+        restError instanceof Error ? restError : new Error(String(restError)),
         { address }
       );
-      // Surface the failure: a 200 "Unknown V2 Vault" placeholder would be
-      // cached by React Query as real data with no error state or retry.
+      // Surface the failure: a 200 placeholder would be cached by React Query as real data.
       throw new AppError('Morpho API request failed for this vault. Retry shortly.', 502, 'UPSTREAM_ERROR');
-    }
-
-    const vaultData = data.vaultV2ByAddress;
-    if (!vaultData) {
-      logger.debug('V2 vault not found in GraphQL response', {
-        address: cfg.address,
-        chainId: cfg.chainId,
-      });
-
-      const responseHeaders = mergeApiCacheHeaders(rateLimitResult.headers, 60);
-      return NextResponse.json(
-        {
-          ...cfg,
-          address,
-          name: 'Unknown V2 Vault',
-          symbol: 'UNKNOWN',
-          asset: 'UNKNOWN',
-          tvl: null,
-          apy: null,
-          depositors: 0,
-          revenueAllTime: null,
-          feesAllTime: null,
-          treasuryRevenueYtd: null,
-          lastHarvest: null,
-          apyBreakdown: null,
-          rewards: [],
-          allocation: [],
-          queues: { supplyQueueIndex: null, withdrawQueueIndex: null },
-          warnings: [],
-          metadata: {},
-          historicalData: { apy: [], netApy: [], totalAssets: [], totalAssetsUsd: [] },
-          roles: { owner: null, curator: null, guardian: null, timelock: null },
-          transactions: [],
-          parameters: {
-            performanceFeeBps: null,
-            performanceFeePercent: null,
-            maxDeposit: null,
-            maxWithdrawal: null,
-            strategyNotes: '',
-          },
-        },
-        { headers: responseHeaders }
-      );
     }
 
     const result = mapV2VaultDetail(vaultData, cfg, address);

@@ -16,6 +16,13 @@ import { estimateRawFromUsd } from '@/lib/format/allocation-display';
 import { adapterAllocationRaw, summarizeAdapter } from '@/lib/morpho/vault-adapter-summary';
 import { useVaultV2Governance } from '@/lib/hooks/useVaultV2Governance';
 import { useVaultV2Risk } from '@/lib/hooks/useVaultV2Risk';
+import {
+  isMidnightAdapter,
+  MIDNIGHT_ADAPTER_LABEL,
+  midnightAdapterApy,
+  summarizeMidnightPositions,
+} from '@/lib/morpho/midnight-adapter';
+import { formatMidnightMaturityUtc } from '@/lib/morpho/midnight-format';
 import { formatPercentage, formatRawTokenAmount, formatUSD } from '@/lib/format/number';
 import {
   getTokenDisplayDecimals,
@@ -130,7 +137,7 @@ export function VaultV2Adapters({
               <th className={`${th} text-right`}>Liquidity</th>
               <th
                 className={`${th} text-right`}
-                title="Allocation-weighted gross supply APY of the adapter's markets (child vault: net APY). Excludes rewards and vault fees, so it can differ from the vault APY above."
+                title="Allocation-weighted gross supply APY of the adapter's markets (child vault: net APY). Excludes vault fees, so it can differ from the vault APY above."
               >
                 Supply APY
               </th>
@@ -177,6 +184,12 @@ export function VaultV2Adapters({
                 })),
                 underlying: riskAdapter?.underlying ?? null,
               });
+              const loans = riskAdapter?.midnight?.positions ?? null;
+              const midnight = isMidnightAdapter(adapter);
+              const now = Math.floor(Date.now() / 1000);
+              const loanSummary = loans ? summarizeMidnightPositions(loans, now) : null;
+              // An APY like the other rows, not the loans' simple rate.
+              const adapterRate = midnight ? midnightAdapterApy(loans ?? [], now) : summary.rate;
               const cap = data.caps.find(
                 (c) => isAdapterCap(c) && c.adapterAddress?.toLowerCase() === key
               );
@@ -184,6 +197,10 @@ export function VaultV2Adapters({
               const relativeCap = riskAdapter?.relativeCap ?? cap?.relativeCap ?? null;
               const underlying = isMorphoVaultV2Adapter(adapter)
                 ? adapterLabel(adapter)
+                : midnight
+                  ? loanSummary
+                    ? `${loanSummary.loans} loan${loanSummary.loans === 1 ? '' : 's'}`
+                    : '—'
                 : summary.marketsCount > 0
                   ? `${summary.marketsCount} market${summary.marketsCount === 1 ? '' : 's'}${
                       summary.activeMarketsCount !== summary.marketsCount
@@ -244,12 +261,20 @@ export function VaultV2Adapters({
                     </p>
                   </td>
                   <td className={`${td} text-right tabular-nums`}>
-                    <span title={summary.liquidityUsd != null ? formatUSD(summary.liquidityUsd, 2) : undefined}>
-                      {formatLiquidityTokens(summary.liquidityUsd, usd, allocationRaw, assetSymbol, assetDecimals)}
-                    </span>
+                    {midnight ? (
+                      <span title="Fixed-rate loans pay back at maturity; the vault cannot withdraw them before then.">
+                        {loanSummary?.nextMaturity
+                          ? `From ${formatMidnightMaturityUtc(loanSummary.nextMaturity)}`
+                          : 'At maturity'}
+                      </span>
+                    ) : (
+                      <span title={summary.liquidityUsd != null ? formatUSD(summary.liquidityUsd, 2) : undefined}>
+                        {formatLiquidityTokens(summary.liquidityUsd, usd, allocationRaw, assetSymbol, assetDecimals)}
+                      </span>
+                    )}
                   </td>
                   <td className={`${td} text-right tabular-nums`}>
-                    {summary.rate != null ? formatPercentage(summary.rate * 100) : '—'}
+                    {adapterRate != null ? formatPercentage(adapterRate * 100) : '—'}
                   </td>
                   <td className={`${td} text-right tabular-nums`}>
                     {formatForceDeallocatePenaltyWad(adapter.forceDeallocatePenalty)}
@@ -280,6 +305,7 @@ function adapterLabel(adapter: AdapterInfo): string {
     if (cfg) return getConfiguredVaultDisplayName(cfg);
     return UNDERLYING_VAULT_FALLBACK;
   }
+  if (isMidnightAdapter(adapter)) return MIDNIGHT_ADAPTER_LABEL;
   return (
     adapter.metaMorpho?.name ??
     adapter.metaMorpho?.symbol ??

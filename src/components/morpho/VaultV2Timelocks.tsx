@@ -6,6 +6,7 @@ import { useVaultV2Governance } from '@/lib/hooks/useVaultV2Governance';
 import type { VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
 import type { VaultV2PendingResponse } from '@/app/api/vaults/[id]/pending/route';
 import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
+import { MidnightAdapterTimelocks } from '@/components/morpho/MidnightAdapterTimelocks';
 import { VaultV2Pending } from '@/components/morpho/VaultV2Pending';
 import {
   describeVaultV2Function,
@@ -172,6 +173,15 @@ export function VaultV2Timelocks({
           </Table>
         </CuratorTableShell>
       )}
+
+      <MidnightAdapterTimelocks
+        vaultAddress={vaultAddress}
+        chainId={chainId}
+        governance={data}
+        vaultPending={preloadedPending}
+        assetSymbol={assetSymbol}
+        assetDecimals={assetDecimals}
+      />
     </div>
   );
 }

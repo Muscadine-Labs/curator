@@ -13,6 +13,16 @@ export function isCollateralCap(cap: CapInfo): boolean {
   return cap.type === 'Collateral' || (!!cap.collateralAddress && !cap.marketKey && !cap.adapterAddress);
 }
 
+/** Limits one set of Midnight loan terms (all maturities). */
+export function isMidnightFamilyCap(cap: CapInfo): boolean {
+  return cap.midnight?.kind === 'family';
+}
+
+/** Limits one Midnight adapter's loans with at least a given time left. */
+export function isMidnightDurationCap(cap: CapInfo): boolean {
+  return cap.midnight?.kind === 'duration';
+}
+
 export function computeCapUtilizationPercent(caps: CapInfo[]): number | null {
   if (caps.length === 0) return null;
   let totalCap = 0n;

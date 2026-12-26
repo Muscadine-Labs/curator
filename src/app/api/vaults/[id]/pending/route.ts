@@ -14,6 +14,8 @@ export type VaultV2PendingItem = {
   rowId: number;
   data: string;
   functionName: string;
+  /** Plain name, for functions of an adapter's own queue. */
+  title?: string;
   txHash: string;
   validAt: number;
   status: 'waiting' | 'ready';

@@ -62,6 +62,16 @@ export function formatMidnightMaturityUtc(maturitySec: number): string {
   });
 }
 
+/** `cbBTC 86% + WETH 86%`; the shortened market id when the terms are not known. */
+export function midnightLoanLabel(loan: {
+  marketId: string;
+  collaterals: ReadonlyArray<{ token: string; symbol: string | null; lltv: string }>;
+}): string {
+  const short = (hex: string) => `${hex.slice(0, 6)}…${hex.slice(-4)}`;
+  if (loan.collaterals.length === 0) return short(loan.marketId);
+  return loan.collaterals.map((c) => `${c.symbol ?? short(c.token)} ${formatLltvWad(c.lltv)}`).join(' + ');
+}
+
 /** Tenor collateral-vault receipt (`cbBTC-USDC-collat`), not a second collateral asset. */
 export function isTenorCollateralShare(symbol: string | undefined): boolean {
   return Boolean(symbol && symbol.toLowerCase().endsWith('-collat'));
