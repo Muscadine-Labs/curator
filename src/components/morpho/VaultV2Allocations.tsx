@@ -66,6 +66,8 @@ import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
 import type { VaultV2GovernanceResponse, CapInfo } from '@/app/api/vaults/[id]/governance/route';
 import { isAdapterCap, isCollateralCap, isMarketCap } from '@/lib/morpho/cap-utils';
 import { collectMorphoBlueMarketEntries } from '@/lib/morpho/v2-allocation-targets';
+import { isMidnightAdapter } from '@/lib/morpho/midnight-adapter';
+import { MidnightAdapterPanel } from '@/components/morpho/MidnightAdapterPanel';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 import {
   EMPTY_ADAPTER_DATA,
@@ -140,6 +142,9 @@ interface VaultV2AllocationsProps {
   preloadedData?: VaultV2GovernanceResponse | null;
   /** Preloaded risk data (adapters+markets+allocations). Optional. */
   preloadedRisk?: V2VaultRiskResponse | null;
+  /** What users can withdraw now / total assets (raw units), for the Midnight low-cash warning. */
+  vaultLiquidity?: string | null;
+  vaultTotalAssets?: string | null;
 }
 
 function MorphoAllocationLink({
@@ -469,6 +474,8 @@ export function VaultV2Allocations({
   chainId,
   preloadedData,
   preloadedRisk,
+  vaultLiquidity,
+  vaultTotalAssets,
 }: VaultV2AllocationsProps) {
   const queryClient = useQueryClient();
   const {
@@ -566,6 +573,8 @@ export function VaultV2Allocations({
     let totalRaw = BigInt(0);
 
     for (const adapter of adapterList) {
+      // Read-only panel below the list: `allocate` reverts for Midnight, so it is never a target.
+      if (isMidnightAdapter(adapter)) continue;
       if (isMorphoVaultV2Adapter(adapter)) {
         const underlying = adapter.underlying;
         const underlyingAddress = underlying?.address ?? null;
@@ -1835,7 +1844,12 @@ export function VaultV2Allocations({
     [inputValues, parseInputToRaw, targetsWithCaps, planningTotalRaw]
   );
 
-  const displayTotalRaw = targetsWithCaps.reduce((s, t) => s + t.displayAssets, BigInt(0));
+  const midnightAdapters = (risk?.adapters ?? []).filter((a) => isMidnightAdapter(a));
+  const midnightRaw = midnightAdapters.reduce(
+    (s, a) => s + (parseBigIntOrNull(a.allocationAssets) ?? BigInt(0)),
+    BigInt(0)
+  );
+  const displayTotalRaw = targetsWithCaps.reduce((s, t) => s + t.displayAssets, midnightRaw);
 
   const getRowPercent = useCallback(
     (targetIdx: number): number => {
@@ -2198,11 +2212,12 @@ export function VaultV2Allocations({
               Total:{' '}
               {filters.amountUnit === 'usd'
                 ? formatFullUSD(totalUsd, 2)
-                : `${formatRawTokenAmount(planningTotalRaw, vaultDecimals, vaultDisplayDecimals)} ${vaultSymbol}`}
+                : `${formatRawTokenAmount(planningTotalRaw + (editing ? BigInt(0) : midnightRaw), vaultDecimals, vaultDisplayDecimals)} ${vaultSymbol}`}
               {editing ? (
                 <span className="mt-1 block text-xs text-muted-foreground">
                   Edit amounts match the Allocated column. Unchanged rows keep on-chain booked
                   allocation; accrued interest is not treated as deployable cash.
+                  {midnightRaw > BigInt(0) ? ' Fixed-rate loans are not included and do not move.' : ''}
                 </span>
               ) : null}
             </>
@@ -2325,6 +2340,21 @@ export function VaultV2Allocations({
             ))}
           </div>
         )}
+
+        {midnightAdapters.map((adapter) => (
+          <div key={adapter.adapterAddress} className="mt-8">
+            <MidnightAdapterPanel
+              adapter={adapter}
+              vaultAddress={vaultAddress}
+              chainId={chainId}
+              allocators={governance?.allocators}
+              assetSymbol={vaultSymbol}
+              assetDecimals={vaultDecimals}
+              vaultLiquidity={vaultLiquidity}
+              vaultTotalAssets={vaultTotalAssets}
+            />
+          </div>
+        ))}
 
         {editing && (
           <div className="mt-4 space-y-3">

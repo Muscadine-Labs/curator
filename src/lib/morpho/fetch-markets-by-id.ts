@@ -136,6 +136,11 @@ export async function enrichCollateralCapSymbols(caps: CapInfo[], chainId: numbe
       caps
         .filter((cap) => isCollateralCap(cap) && cap.collateralAddress && !cap.collateralSymbol)
         .map((cap) => cap.collateralAddress!.toLowerCase())
+        .concat(
+          caps.flatMap((cap) =>
+            cap.midnight?.kind === 'family' ? cap.midnight.collaterals.map((c) => c.token.toLowerCase()) : []
+          )
+        )
     ),
   ];
   if (missing.length === 0) return caps;
@@ -147,6 +152,13 @@ export async function enrichCollateralCapSymbols(caps: CapInfo[], chainId: numbe
     })
   );
   return caps.map((cap) => {
+    if (cap.midnight?.kind === 'family') {
+      const collaterals = cap.midnight.collaterals.map((c) => ({
+        ...c,
+        symbol: symbols.get(c.token.toLowerCase()) ?? null,
+      }));
+      return { ...cap, midnight: { ...cap.midnight, collaterals } };
+    }
     if (!isCollateralCap(cap) || !cap.collateralAddress || cap.collateralSymbol) return cap;
     const symbol = symbols.get(cap.collateralAddress.toLowerCase());
     return symbol ? { ...cap, collateralSymbol: symbol } : cap;

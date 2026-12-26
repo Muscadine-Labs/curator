@@ -15,6 +15,8 @@ export default function VaultAllocationPage() {
         chainId={vault.chainId}
         preloadedData={governance}
         preloadedRisk={risk}
+        vaultLiquidity={vault.liquidityUnderlying}
+        vaultTotalAssets={vault.totalAssetsUnderlying}
       />
       <AllocationHistoryChart
         vaultAddress={vault.address}

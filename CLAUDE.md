@@ -349,6 +349,21 @@ otherwise verified Blue markets. There is no prop for this.
 
 Keep **skipping** `MetaMorphoAdapter` (V1 MetaMorpho child).
 
+#### 3.2.2 Midnight adapter (fixed-rate loans)
+
+Plan, on-chain facts and `idData` layouts: **`docs/midnight-adapter.md`**. Do not regress:
+
+- `allocate` reverts and money returns only as borrowers repay, so it is **never** a Rebalance target, a liquidity adapter option, or liquidity. The Allocation tab shows it in `MidnightAdapterPanel`; planning totals leave it out, the page total includes it.
+- Two writes: submitting market caps (next item), and pulling repaid money back to Idle with the vault’s `deallocate` per loan (`MidnightPullBack` for allocators, a Sentinel deallocate row for sentinels). The amount is `repaidAssets` = min(`withdrawable(id)`, the adapter's credit), read on chain by `withRepaidAssets`; null means unknown (dash, no button), and maturity does not mean repaid. Build the call only through `midnightRepayment`, which checks that the market data hashes to the market id.
+- **Submitting market caps** (`MidnightCapForm` on Caps, `midnight-caps.ts`, `GET /api/vaults/[id]/midnight-cap-options`): one `multicall` of `submit(increaseAbsoluteCap / increaseRelativeCap)` for the loan terms and their collateral tokens, Curator Safe or curator wallet. Take terms only through `groupMidnightLoanTerms`: it sorts collaterals by token address (REST returns some in another order, which changes the cap id) and drops a market whose terms do not hash to its id. A cap for wrong terms is accepted on chain and never matches a loan. The loan token itself is often a collateral and needs its own cap.
+- Caps and `allocation(id)` count **face value**; show `realAssets()` as the value (`overlay-v2-onchain-caps.ts`).
+- Duration caps: `allocation(id)` is **always 0** (the adapter enforces them). Use `withMidnightDurationExposure`; an empty allocation means unknown and shows a dash.
+- Family / duration caps carry `capId` + `capIdData` + `midnight` (`decodeMidnightCapIdData`). `resolveCapIdData` returns the bytes only when they hash to `capId`. Caps nobody can decode are listed as Unrecognized.
+- **Adapter timelocks** (`MidnightAdapterTimelocks` on Timelocks and Sentinel, `midnight-timelocks(.server).ts`): the adapter keeps its own queue (`submit` / `revoke` / `executableAt` on the adapter, roles from the vault). Morpho REST has none of it and Base logs are too many to scan, so submissions come from the Curator Safe's newest 100 executed transactions, and `executableAt` on chain keeps what is pending. A change submitted another way, or before `pendingSince`, is not seen; a failed read is `pendingError`, never "none". Accept and revoke go to the **adapter** (`VaultV2Pending` `adapterAddress`), never the vault.
+- **APY:** the vault's instant APY counts loans at `midnightAdapterApy` on their live value; an unknown rate or unreadable list gives the Morpho 6h average, never 0. The Adapters table and Sentinel rate column use the same APY; only `MidnightAdapterPanel` shows the simple fixed rate.
+- **Low cash:** the panel warns when withdrawable liquidity is under `LOW_CASH_FRACTION` (10%) of the vault.
+- Not risk scored: excluded from `vaultRiskScore`, never shown as grade F.
+
 ### 3.3 Summary of V1 vs V2
 
 | Aspect              | V1 (MetaMorpho)                                | V2                                                    |
@@ -379,7 +394,7 @@ Query (`useVaultV2Complete` → BFF + on-chain hooks). Keep the `[address]` segm
 and risk change continuously and hooks refetch on tab switch and post-tx.
 
 **Tab order**: Overview → Allocation → Caps → Risk → Timelocks → Sentinel.
-The vault header is the vault name, chain, and a more menu (copy address, Morpho, explorer). Tabs are text links under that header. Pending timelock count is on Timelocks and Sentinel.
+The vault header is the vault name, chain, and a more menu (copy address, Morpho, Morpho Curator, explorer). Tabs are text links under that header. Pending timelock count is on Timelocks and Sentinel.
 Overview holds metrics, fees (incl. Public Allocator fee), risk parameters (max rate, force
 deallocation penalty), roles, gates, and the adapters table, then collapsible activity →
 history (default closed); Risk holds market risk
@@ -978,6 +993,8 @@ value import bundled the oracle / RPC / history code into `/markets`.
 External app: [Morpho Markets](https://markets.morpho.org/fixed/base/0x549cd072daf99328554f3a6d2d4d6f4a07f1c59369e891e6391946f9cf75f221)
 `https://markets.morpho.org/fixed/{chain}/{marketId}`
 (`morphoMidnightMarketHref`). In-app: `curatorMidnightMarketHref`.
+Every Midnight link out to Morpho uses markets.morpho.org, never app.morpho.org (no `/fixed` route there).
+[Morpho's docs](https://docs.morpho.org/get-started/resources/apps/market) say this app now lists variable rate (Blue) markets too.
 Tenor = remaining time to `maturity`. `/markets` (All products) puts Blue and Midnight
 in one table with one column set. A blank cell means that product has no value
 there: Midnight leaves Liquidity, 6H net APY, and Muscadine blank; Blue

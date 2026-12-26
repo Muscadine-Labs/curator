@@ -173,11 +173,14 @@ function wadToRatio(wad: string | null | undefined): number | null {
   }
 }
 
-type MidnightMarketRow = {
+export type MidnightMarketRow = {
   chain_id?: number;
   market_id?: string;
   loan_token?: string;
   maturity?: number | string;
+  rcf_threshold?: string;
+  enter_gate?: string;
+  liquidator_gate?: string;
   total_units?: string;
   listed?: boolean | null;
   collaterals?: MidnightBookCollateral[];
@@ -227,9 +230,10 @@ export type MidnightMarketList = {
   warning: string | null;
 };
 
-export async function fetchMidnightMarkets(
-  chainId: number = BASE_CHAIN_ID
-): Promise<MidnightMarketList> {
+/** Every market row, largest first. `truncated` when the page cap cut the list. */
+export async function fetchMidnightMarketRows(
+  chainId: number
+): Promise<{ rows: MidnightMarketRow[]; truncated: boolean }> {
   const rows: MidnightMarketRow[] = [];
   let cursor: string | null = null;
   for (let i = 0; i < MIDNIGHT_MARKETS_MAX_PAGES; i += 1) {
@@ -238,9 +242,16 @@ export async function fetchMidnightMarkets(
     cursor = page.cursor ?? null;
     if (!cursor) break;
   }
+  if (cursor) logger.warn('Midnight market list exceeded page cap', { chainId, rows: rows.length });
+  return { rows, truncated: cursor !== null };
+}
+
+export async function fetchMidnightMarkets(
+  chainId: number = BASE_CHAIN_ID
+): Promise<MidnightMarketList> {
+  const { rows, truncated } = await fetchMidnightMarketRows(chainId);
   let warning: string | null = null;
-  if (cursor) {
-    logger.warn('Midnight market list exceeded page cap', { chainId, rows: rows.length });
+  if (truncated) {
     warning = `Showing the first ${rows.length.toLocaleString('en-US')} Midnight markets by size; smaller ones are not listed.`;
   }
 

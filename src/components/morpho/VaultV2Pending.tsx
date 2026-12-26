@@ -25,7 +25,6 @@ import type { VaultV2PendingResponse, VaultV2PendingItem } from '@/app/api/vault
 import type { VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
 import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
 import { formatExecutableAt } from '@/lib/format/pending-time';
-import { formatVaultV2FunctionTitle } from '@/lib/morpho/vault-v2-timelocks';
 import {
   buildPendingAcceptPreview,
   buildPendingAcceptCalldata,
@@ -33,6 +32,7 @@ import {
   buildPendingRevokeCalldata,
   buildPendingRevokePreview,
   formatPendingCapSummary,
+  pendingItemTitle,
 } from '@/lib/morpho/pending-accept';
 import {
   canConfirmPendingAcceptDestination,
@@ -56,6 +56,11 @@ import type { TxPreview } from '@/lib/morpho/tx-preview';
 
 interface VaultV2PendingProps {
   vaultAddress: string;
+  /**
+   * An adapter of the vault that keeps its own timelock queue: accept and revoke are sent there, with
+   * the vault's roles. Leave out for the vault's own queue. Needs `preloadedData`.
+   */
+  adapterAddress?: string;
   chainId: number;
   preloadedData?: VaultV2PendingResponse | null;
   preloadedGovernance?: VaultV2GovernanceResponse | null;
@@ -75,6 +80,7 @@ type PendingFilter = 'all' | 'ready' | 'waiting';
 
 export function VaultV2Pending({
   vaultAddress,
+  adapterAddress,
   chainId,
   preloadedData,
   preloadedGovernance,
@@ -88,6 +94,8 @@ export function VaultV2Pending({
   allowRevoke,
   allowAccept = false,
 }: VaultV2PendingProps) {
+  const target = adapterAddress ?? vaultAddress;
+  const targetLabel = `${vaultSymbol ?? vaultAddress}${adapterAddress ? ' Midnight adapter' : ''}`;
   const hasPreloaded = preloadedData !== undefined;
   const { data: fetchedData, isLoading, error } = useVaultV2Pending(
     hasPreloaded ? null : vaultAddress
@@ -185,7 +193,10 @@ export function VaultV2Pending({
   useEffect(() => {
     if (!revokeWrite.isSuccess || activeRowId === null) return;
     void (async () => {
-      await queryClient.invalidateQueries({ queryKey: ['vault-v2-pending', vaultAddress] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['vault-v2-pending', vaultAddress] }),
+        queryClient.invalidateQueries({ queryKey: ['midnight-timelocks', vaultAddress] }),
+      ]);
       setRevokePreviewOpen(false);
       setRevokePreview(null);
       setRevokeItem(null);
@@ -199,6 +210,7 @@ export function VaultV2Pending({
     void (async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['vault-v2-pending', vaultAddress] }),
+        queryClient.invalidateQueries({ queryKey: ['midnight-timelocks', vaultAddress] }),
         queryClient.refetchQueries({ queryKey: vaultV2GovernanceQueryKey(vaultAddress) }),
         queryClient.refetchQueries({ queryKey: ['vault-v2-risk', vaultAddress] }),
       ]);
@@ -252,13 +264,13 @@ export function VaultV2Pending({
 
     try {
       await revokeWrite.write(
-        v2WriteConfigs.revoke(vaultAddress as Address, revokeItem.data as Hex)
+        v2WriteConfigs.revoke(target as Address, revokeItem.data as Hex)
       );
     } catch (e) {
       setRevokeError(e instanceof Error ? e.message : 'Failed to revoke pending change.');
       setActiveRowId(null);
     }
-  }, [revokeItem, revokeWrite, vaultAddress]);
+  }, [revokeItem, revokeWrite, target]);
 
   const queueRevokeInSafe = useCallback(
     async (safeRole: SafeRole) => {
@@ -268,11 +280,11 @@ export function VaultV2Pending({
       setRevokeError(null);
 
       try {
-        const calldata = buildPendingRevokeCalldata(getAddress(vaultAddress), revokeItem);
+        const calldata = buildPendingRevokeCalldata(getAddress(target), revokeItem);
         await queueSafeTransaction({
           safeRole,
           calldata,
-          description: `Revoke ${formatVaultV2FunctionTitle(revokeItem.functionName)} — ${vaultSymbol ?? vaultAddress}`,
+          description: `Revoke ${pendingItemTitle(revokeItem)} — ${targetLabel}`,
           preview: revokePreview,
           source: {
             type: 'sentinel',
@@ -295,7 +307,7 @@ export function VaultV2Pending({
         setQueueingRevokeSafe(false);
       }
     },
-    [revokeItem, revokePreview, router, vaultAddress, vaultSymbol, walletAddress, connector]
+    [revokeItem, revokePreview, router, target, targetLabel, vaultAddress, vaultSymbol, walletAddress, connector]
   );
 
   const handleRevokeConfirm = useCallback(async () => {
@@ -366,13 +378,13 @@ export function VaultV2Pending({
     acceptWrite.reset();
 
     try {
-      const config = buildPendingAcceptWriteConfig(vaultAddress, acceptItem);
+      const config = buildPendingAcceptWriteConfig(target, acceptItem);
       await acceptWrite.write(config);
     } catch (e) {
       setAcceptError(e instanceof Error ? e.message : 'Failed to accept pending change.');
       setActiveRowId(null);
     }
-  }, [acceptItem, acceptWrite, vaultAddress]);
+  }, [acceptItem, acceptWrite, target]);
 
   const queueAcceptInSafe = useCallback(
     async (safeRole: SafeRole) => {
@@ -382,11 +394,11 @@ export function VaultV2Pending({
       setAcceptError(null);
 
       try {
-        const calldata = buildPendingAcceptCalldata(getAddress(vaultAddress), acceptItem);
+        const calldata = buildPendingAcceptCalldata(getAddress(target), acceptItem);
         await queueSafeTransaction({
           safeRole,
           calldata,
-          description: `Accept ${formatVaultV2FunctionTitle(acceptItem.functionName)} — ${vaultSymbol ?? vaultAddress}`,
+          description: `Accept ${pendingItemTitle(acceptItem)} — ${targetLabel}`,
           preview: acceptPreview,
           source: {
             type: 'caps',
@@ -409,7 +421,7 @@ export function VaultV2Pending({
         setQueueingSafe(false);
       }
     },
-    [acceptItem, acceptPreview, router, vaultAddress, vaultSymbol, walletAddress, connector]
+    [acceptItem, acceptPreview, router, target, targetLabel, vaultAddress, vaultSymbol, walletAddress, connector]
   );
 
   const handleAcceptConfirm = useCallback(async () => {
@@ -516,7 +528,7 @@ export function VaultV2Pending({
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <p className="font-medium text-foreground">
-                      {formatVaultV2FunctionTitle(item.functionName)}
+                      {pendingItemTitle(item)}
                     </p>
                     <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
                   </div>

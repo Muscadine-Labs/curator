@@ -9,6 +9,7 @@ import {
 import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
 import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
 import { isAdapterCap, isCollateralCap, isMarketCap } from '@/lib/morpho/cap-utils';
+import { capIdDataMatches } from '@/lib/morpho/midnight-adapter';
 
 export type MarketParamsInput = {
   loanAsset?: { address: string } | null;
@@ -146,6 +147,12 @@ export function resolveCapIdData(
   cap: CapInfo,
   risk: V2VaultRiskResponse | null | undefined
 ): Hex | null {
+  // Midnight and unrecognized caps come with their own bytes. A wrong id would be a silent
+  // no-op on chain, so they are used only when they hash to the cap's id.
+  if (cap.capIdData) {
+    return cap.capId && capIdDataMatches(cap.capIdData, cap.capId) ? (cap.capIdData as Hex) : null;
+  }
+
   if (isAdapterCap(cap) && cap.adapterAddress) {
     return encodeAdapterCapIdData(cap.adapterAddress);
   }

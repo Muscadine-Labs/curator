@@ -18,6 +18,7 @@ import {
   type MarketRiskGrade,
 } from '@/lib/morpho/compute-blue-market-risk';
 import { logger } from '@/lib/utils/logger';
+import { isMidnightAdapter } from '@/lib/morpho/midnight-adapter';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 
 type CapReadContract = {
@@ -213,7 +214,7 @@ const adapterLiveAbi = parseAbi([
 /**
  * Live per-row positions straight from the adapters: Blue market adapters'
  * `expectedSupplyAssets(marketId)` and a Vault V2 adapter's
- * `realAssets()`. Keyed like `allocation(id)`; rows whose read fails are
+ * or Midnight adapter's `realAssets()`. Keyed like `allocation(id)`; rows whose read fails are
  * absent and fall back to booked / GraphQL amounts.
  */
 async function fetchLiveAdapterPositions(risk: V2VaultRiskResponse): Promise<Map<string, bigint>> {
@@ -230,7 +231,7 @@ async function fetchLiveAdapterPositions(risk: V2VaultRiskResponse): Promise<Map
 
   for (const adapter of risk.adapters ?? []) {
     const address = getAddress(adapter.adapterAddress);
-    if (isMorphoVaultV2Adapter(adapter) && (adapter.markets ?? []).length === 0) {
+    if (isMidnightAdapter(adapter) || (isMorphoVaultV2Adapter(adapter) && (adapter.markets ?? []).length === 0)) {
       keys.push(adapterAllocationId(adapter.adapterAddress));
       contracts.push({ address, abi: adapterLiveAbi, functionName: 'realAssets' });
       continue;
@@ -274,7 +275,7 @@ function collectStrategyAllocationIds(risk: V2VaultRiskResponse): Hex[] {
   };
 
   for (const adapter of risk.adapters ?? []) {
-    if (isMorphoVaultV2Adapter(adapter)) {
+    if (isMorphoVaultV2Adapter(adapter) || isMidnightAdapter(adapter)) {
       pushId(adapterAllocationId(adapter.adapterAddress));
     }
     for (const m of adapter.markets ?? []) {
@@ -386,6 +387,23 @@ export async function overlayV2OnChainAllocations(
         liveAllocationAssets: live != null ? live.toString() : null,
         allocationUsd: allocationUsdFromRaw(display, totalAssetsRaw, totalAssetsUsd),
         markets: [],
+      };
+    }
+
+    if (isMidnightAdapter(adapter)) {
+      // `allocation(id)` counts Midnight loans at face value, which is more than they are worth
+      // before maturity. Value is the adapter's `realAssets()`, else Morpho's indexed copy of it.
+      const idKey = adapterAllocationId(adapter.adapterAddress);
+      const booked = allocationById.get(idKey) ?? null;
+      const live = liveById.get(idKey) ?? null;
+      const value = live ?? parseAllocationBigInt(adapter.allocationAssets) ?? 0n;
+      strategySum += value;
+      return {
+        ...adapter,
+        allocationAssets: value > 0n ? value.toString() : null,
+        bookedAllocationAssets: booked != null ? booked.toString() : null,
+        liveAllocationAssets: live != null ? live.toString() : null,
+        allocationUsd: allocationUsdFromRaw(value, totalAssetsRaw, totalAssetsUsd),
       };
     }
 

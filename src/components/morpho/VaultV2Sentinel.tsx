@@ -30,6 +30,7 @@ import { TransactionButton } from '@/components/TransactionButton';
 import { TxPreviewDialog } from '@/components/morpho/TxPreviewDialog';
 import { formatLltvPill, formatMarketPairLabel } from '@/components/morpho/AllocationListView';
 import { CapLabel } from '@/components/morpho/CapLabel';
+import { MidnightAdapterTimelocks } from '@/components/morpho/MidnightAdapterTimelocks';
 import { VaultV2Pending } from '@/components/morpho/VaultV2Pending';
 import { useVaultV2Governance, vaultV2GovernanceQueryKey } from '@/lib/hooks/useVaultV2Governance';
 import { useVaultV2Risk } from '@/lib/hooks/useVaultV2Risk';
@@ -62,7 +63,19 @@ import {
   getTokenDisplayDecimals,
   resolveAssetDecimals,
 } from '@/lib/format/asset-decimals';
-import { marketKeyFromGraphQL, curatorBlueMarketHref, curatorVaultHref } from '@/lib/morpho/morpho-app-links';
+import {
+  marketKeyFromGraphQL,
+  curatorBlueMarketHref,
+  curatorMidnightMarketHref,
+  curatorVaultHref,
+} from '@/lib/morpho/morpho-app-links';
+import {
+  isMidnightAdapter,
+  midnightLoanApy,
+  midnightRepayment,
+  withMidnightDurationExposure,
+} from '@/lib/morpho/midnight-adapter';
+import { formatMidnightMaturityUtc, midnightLoanLabel } from '@/lib/morpho/midnight-format';
 import { isMorphoVaultV2Adapter } from '@/lib/morpho/vault-v2-adapter';
 import type { CapInfo, VaultV2GovernanceResponse } from '@/app/api/vaults/[id]/governance/route';
 import type { V2VaultRiskResponse } from '@/app/api/vaults/[id]/risk/route';
@@ -123,6 +136,8 @@ type DeallocateRow = {
   absoluteCap: string | null;
   relativeCap: string | null;
   canDeallocate: boolean;
+  /** Fixed-rate loans: `positionRaw` is what is owed at maturity, `liquidityAssets` what is repaid. */
+  loan?: { valueAssets: bigint | null };
 };
 
 type OverviewSegment = {
@@ -223,7 +238,9 @@ export function VaultV2Sentinel({
   }
 
   const adapterLabels = buildAdapterLabelMap(governance.adapters);
-  const grouped = groupCaps(governance.caps);
+  const grouped = groupCaps(
+    withMidnightDurationExposure(governance.caps, risk?.adapters, Math.floor(Date.now() / 1000))
+  );
 
   return (
     <div className="space-y-6">
@@ -292,6 +309,16 @@ export function VaultV2Sentinel({
           />
         </div>
       </CuratorPanel>
+
+      <MidnightAdapterTimelocks
+        vaultAddress={vaultAddress}
+        chainId={chainId}
+        governance={governance}
+        vaultPending={preloadedPending}
+        assetSymbol={assetSymbol}
+        assetDecimals={assetDecimals}
+        sentinel
+      />
 
       <DecreaseCapsPanel
         grouped={grouped}
@@ -721,10 +748,28 @@ function DecreaseCapsPanel({
       nameCol: 'Market',
       showLltv: true,
     },
+    {
+      title: 'Fixed Rate Market Caps',
+      description: 'Limit lending on one set of Midnight loan terms, across every maturity.',
+      caps: grouped.midnightFamily,
+      nameCol: 'Loan terms',
+    },
+    {
+      title: 'Fixed Rate Maturity Caps',
+      description:
+        'Limit fixed-rate loans by time left. A cap of 0 stops new loans that long; existing loans stay until they are repaid.',
+      caps: grouped.midnightDuration,
+      nameCol: 'Time left',
+    },
+    {
+      title: 'Unrecognized Caps',
+      description: 'Caps this dashboard cannot name. They can still be decreased.',
+      caps: grouped.unrecognized,
+      nameCol: 'Cap',
+    },
   ];
 
-  const totalCaps =
-    grouped.adapter.length + grouped.collateral.length + grouped.market.length;
+  const totalCaps = sections.reduce((sum, section) => sum + section.caps.length, 0);
 
   return (
     <div className="space-y-6">
@@ -1228,7 +1273,7 @@ function DeallocatePanel({
     <div className="space-y-3">
       <CuratorSectionHeader
         title="Deallocate to idle"
-        description="Enter an amount and Deallocate, or Min to fill the withdrawable amount (allocation minus illiquid remainder — same liquidity rule as Allocations Min)."
+        description="Enter an amount and Deallocate, or Min to fill the withdrawable amount (allocation minus illiquid remainder — same liquidity rule as Allocations Min). Fixed-rate loans: only what borrowers have already repaid."
       />
       <CuratorTableShell>
         <Table>
@@ -1279,11 +1324,13 @@ function DeallocatePanel({
                         </div>
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {formatAllocationTableAmount(
-                          row.positionRaw,
-                          assetSymbol,
-                          assetDecimals ?? chainDecimals
-                        )}
+                        {row.loan && row.loan.valueAssets === null
+                          ? '—'
+                          : formatAllocationTableAmount(
+                              row.loan?.valueAssets ?? row.positionRaw,
+                              assetSymbol,
+                              assetDecimals ?? chainDecimals
+                            )}
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-xs">
                         {row.absoluteCap
@@ -1297,7 +1344,13 @@ function DeallocatePanel({
                         {row.supplyApy != null ? formatPercentage(row.supplyApy * 100, 2) : '—'}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
-                        {row.liquidityUsd != null ? formatFullUSD(row.liquidityUsd, 2) : '—'}
+                        {row.loan
+                          ? row.liquidityAssets === null
+                            ? '—'
+                            : `${formatAllocationTableAmount(row.liquidityAssets, assetSymbol, assetDecimals ?? chainDecimals)} repaid`
+                          : row.liquidityUsd != null
+                            ? formatFullUSD(row.liquidityUsd, 2)
+                            : '—'}
                       </TableCell>
                       <TableCell>
                         {row.canDeallocate ? (
@@ -1339,7 +1392,13 @@ function DeallocatePanel({
                           )}
                           </div>
                         ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
+                          <span className="text-xs text-muted-foreground">
+                            {row.loan
+                              ? row.liquidityAssets === 0n
+                                ? 'Nothing repaid yet'
+                                : 'Repaid amount could not be read'
+                              : '—'}
+                          </span>
                         )}
                       </TableCell>
                     </TableRow>
@@ -1394,14 +1453,9 @@ function findCapByRowKey(
   rowKey: string,
   grouped: ReturnType<typeof groupCaps>
 ): CapInfo | null {
-  for (let i = 0; i < grouped.adapter.length; i++) {
-    if (capRowKey(grouped.adapter[i], i) === rowKey) return grouped.adapter[i];
-  }
-  for (let i = 0; i < grouped.collateral.length; i++) {
-    if (capRowKey(grouped.collateral[i], i) === rowKey) return grouped.collateral[i];
-  }
-  for (let i = 0; i < grouped.market.length; i++) {
-    if (capRowKey(grouped.market[i], i) === rowKey) return grouped.market[i];
+  for (const caps of Object.values(grouped)) {
+    const found = caps.find((cap, i) => capRowKey(cap, i) === rowKey);
+    if (found) return found;
   }
   return null;
 }
@@ -1465,6 +1519,43 @@ function buildOverviewAndDeallocate(
   });
 
   for (const adapter of risk.adapters ?? []) {
+    if (isMidnightAdapter(adapter)) {
+      const raw = parseBig(adapter.allocationAssets);
+      totalRaw += raw;
+      overviewSegments.push({
+        key: `midnight-${adapter.adapterAddress}`,
+        label: adapter.adapterLabel,
+        morphoHref: curatorVaultHref(vaultAddress) ? `${curatorVaultHref(vaultAddress)}/allocation` : null,
+        pct: 0,
+        raw,
+        color: BAR_COLORS[1] ?? BAR_COLORS[2],
+      });
+      // One row per loan. Only what its borrowers have repaid can be pulled back.
+      for (const loan of adapter.midnight?.positions ?? []) {
+        const repayment = midnightRepayment(loan);
+        const owed = parseBig(loan.creditAssets);
+        deallocateRows.push({
+          key: `midnight-${adapter.adapterAddress}-${loan.marketId}`,
+          label: `${midnightLoanLabel(loan)}, due ${formatMidnightMaturityUtc(loan.maturity)}`,
+          morphoHref: curatorMidnightMarketHref(loan.marketId, chainId, `/vault/${vaultAddress}/sentinel`),
+          lltv: null,
+          adapterAddress: adapter.adapterAddress,
+          idData: repayment?.data ?? '0x',
+          currentRaw: owed,
+          positionRaw: owed,
+          liquidityAssets: loan.repaidAssets == null ? null : parseBig(loan.repaidAssets),
+          allocationPct: 0,
+          supplyApy: midnightLoanApy(loan.apr, loan.maturity, Math.floor(Date.now() / 1000)),
+          liquidityUsd: null,
+          absoluteCap: null,
+          relativeCap: null,
+          canDeallocate: repayment !== null,
+          loan: { valueAssets: loan.valueAssets == null ? null : parseBig(loan.valueAssets) },
+        });
+      }
+      continue;
+    }
+
     if (isMorphoVaultV2Adapter(adapter)) {
       const booked =
         adapter.bookedAllocationAssets != null

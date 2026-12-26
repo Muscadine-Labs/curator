@@ -17,7 +17,7 @@ import { CURATOR_MARKET_NETWORKS, getScanUrlForChain } from '@/lib/constants';
 import { useVaultV2Complete } from '@/lib/hooks/useVaultV2Complete';
 import { vaultV2GovernanceQueryKey } from '@/lib/hooks/useVaultV2Governance';
 import { getVaultCategory } from '@/lib/config/vaults';
-import { morphoVaultHref } from '@/lib/morpho/morpho-app-links';
+import { morphoCuratorVaultHref, morphoVaultHref } from '@/lib/morpho/morpho-app-links';
 import { AppShell } from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -157,7 +157,7 @@ export function VaultPageShell({ children }: { children: ReactNode }) {
     ? morphoVaultHref(vault.address, vault.chainId)
     : '#';
   const emergencyActionsUrl = vault.address
-    ? `https://curator.morpho.org/vaults/${vault.chainId}/${vault.address}/emergency-actions`
+    ? `${morphoCuratorVaultHref(vault.address, vault.chainId)}/emergency-actions`
     : '#';
   const vaultName = vault.name ?? 'Unknown Vault';
   const vaultSymbol = vault.symbol ?? 'UNKNOWN';
@@ -192,6 +192,7 @@ export function VaultPageShell({ children }: { children: ReactNode }) {
             <VaultMoreMenu
               address={vault.address}
               morphoUrl={morphoUiUrl}
+              curatorUrl={morphoCuratorVaultHref(vault.address, vault.chainId)}
               scanUrl={scanUrl}
             />
           </div>
@@ -243,10 +244,12 @@ export function VaultPageShell({ children }: { children: ReactNode }) {
 function VaultMoreMenu({
   address,
   morphoUrl,
+  curatorUrl,
   scanUrl,
 }: {
   address: string;
   morphoUrl: string;
+  curatorUrl: string;
   scanUrl: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -301,6 +304,15 @@ function VaultMoreMenu({
             onClick={() => setOpen(false)}
           >
             View on Morpho
+          </a>
+          <a
+            href={curatorUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="block rounded-md px-3 py-2 text-sm hover:bg-slate-100 dark:hover:bg-slate-800"
+            onClick={() => setOpen(false)}
+          >
+            View on Morpho Curator
           </a>
           <a
             href={scanUrl}

@@ -4,6 +4,33 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-25 — Midnight adapter: its own timelocks, APY, low cash
+
+- Timelocks and Sentinel show changes pending on the adapter itself, apart from the vault's, with Accept / Revoke by wallet or Safe, plus the adapter's delays. `midnight-timelocks(.server).ts`, `midnight-adapter-abi.ts`, `MidnightAdapterTimelocks`, `GET /api/vaults/[id]/midnight-timelocks`. Source: Curator Safe history, then `executableAt`; a failed read is an error, never "none".
+- Vault APY counts fixed-rate loans instead of falling back to Morpho's 6h average (`midnightAdapterApy`).
+- Allocation: cash users can withdraw now (warning under 10% of the vault) and what is due in 30 days.
+- Vault page menu links Morpho Curator.
+- Docs: Midnight links go to markets.morpho.org (links checked, none needed changing).
+- Adapters table and Sentinel show loans as an APY like the variable markets, not their simple rate; an adapter with no loans shows a value of 0, not a dash.
+- Deps: react-query 5.108.10, radix slot 1.5.5 / tabs 1.2.7.
+
+## 2026-12-25 — Midnight adapter: submit market caps
+
+- Caps tab, **Add a fixed-rate market cap** (vaults with a Midnight adapter or a pending cap for one): pick loan terms, enter absolute and relative caps for them and for the collateral tokens they need, submit as one batch from the Curator Safe or curator wallet. `MidnightCapForm`, `midnight-caps.ts`, `midnight-caps.server.ts`.
+- Morpho REST returns some markets' collaterals out of order, which would give a cap that never matches a loan: sorted, and every market is checked against its own id.
+- Safe previews and pending changes name each cap from its bytes, and say a submitted change only starts its timelock (also inside a `multicall`).
+
+## 2026-12-25 — Midnight adapter: pull repaid money back
+
+- Each fixed-rate loan shows what borrowers have already repaid, with **Pull back** (vault `deallocate`) on Allocation for allocators and a row in Sentinel's Deallocate to idle for sentinels; wallet or Safe.
+- `withRepaidAssets` (`midnight-adapter.server.ts`) reads the amount on chain; `midnightRepayment` refuses data that does not hash to the loan's market id. A failed read is a dash and no button, never 0. Safe previews name the loan and its due date.
+
+## 2026-12-24 — Midnight adapter, phase 1
+
+- Plan and facts: `docs/midnight-adapter.md`. Curator names the adapter, lists its fixed-rate loans on the Allocation tab (read-only), decodes family and duration caps (Caps, Sentinel, pending) and leaves it out of Rebalance, the liquidity adapter options and the risk grade.
+- `midnight-adapter.ts` (pure), `midnight-adapter.server.ts` (REST loans, on-chain limits), `MidnightAdapterPanel.tsx`. `resolveCapIdData` sends a decoded cap's bytes only when they hash to its id.
+- Duration caps: the vault always books 0 for them, so usage is computed from the loans.
+
 ## 2026-12-24 — Holder earnings; Codex review fixes
 
 - Vault **Top Holders**: an Earned column for past week / month / year / all time, from Morpho `/position/performance` (`as_of_date`). `loadHolderEarnings`, `holder-earnings.ts`, `GET /api/vaults/[id]/holders/earnings`. A failed read is a dash, a loss stays negative.

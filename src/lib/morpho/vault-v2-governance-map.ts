@@ -1,4 +1,5 @@
 import { resolveMarketOracleAddress } from '@/lib/morpho/market-oracle-address';
+import { decodeMidnightCapIdData } from '@/lib/morpho/midnight-adapter';
 import type { CapInfo } from '@/app/api/vaults/[id]/governance/route';
 
 export type GraphCap = {
@@ -28,6 +29,7 @@ export type GraphCap = {
         } | null;
       }
     | { __typename?: 'CollateralCapData'; collateralAddress?: string | null }
+    | { __typename?: 'RawCapData'; capId?: string | null; idData?: string | null }
     | { __typename?: string | null }
     | null
   ) | null;
@@ -117,6 +119,19 @@ export function mapCap(graph: GraphCap | null | undefined): CapInfo | null {
       collateralAddress?: string | null;
     };
     return { ...base, collateralAddress: collateralData.collateralAddress ?? null };
+  }
+
+  if (graph.data?.__typename === 'RawCapData') {
+    const raw = graph.data as { capId?: string | null; idData?: string | null };
+    const midnight = raw.idData ? decodeMidnightCapIdData(raw.idData) : null;
+    return {
+      ...base,
+      type:
+        midnight?.kind === 'family' ? 'MidnightFamily' : midnight?.kind === 'duration' ? 'MidnightDuration' : 'Unknown',
+      capId: raw.capId ?? null,
+      capIdData: raw.idData ?? null,
+      midnight,
+    };
   }
 
   return base;

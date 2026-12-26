@@ -1,10 +1,18 @@
+import { decodeAbiParameters, type Hex } from 'viem';
 import { formatRawTokenAmount } from '@/lib/format/number';
 import { formatRelativeCapWad } from '@/lib/morpho/vault-v2-api';
 import {
   getTokenDisplayDecimals,
   resolveAssetDecimals,
 } from '@/lib/format/asset-decimals';
-import { isAdapterCap, isCollateralCap, isMarketCap } from '@/lib/morpho/cap-utils';
+import {
+  isAdapterCap,
+  isCollateralCap,
+  isMarketCap,
+  isMidnightDurationCap,
+  isMidnightFamilyCap,
+} from '@/lib/morpho/cap-utils';
+import { MIDNIGHT_ADAPTER_LABEL, decodeMidnightCapIdData, isMidnightAdapter, midnightCapLabel } from '@/lib/morpho/midnight-adapter';
 import {
   isMorphoVaultV2Adapter,
   underlyingVaultLabel,
@@ -33,6 +41,7 @@ export function formatCapTokenAmount(
   symbol: string | null | undefined,
   apiDecimals: number | null | undefined
 ): string {
+  if (value === '') return '—';
   if (isInfiniteCapValue(value)) return 'Infinite';
   try {
     const raw = BigInt(value);
@@ -97,6 +106,7 @@ export function absoluteCapUtilizationPercent(
   allocation: string,
   absoluteCap: string
 ): number | null {
+  if (allocation === '') return null;
   try {
     const alloc = BigInt(allocation);
     const cap = BigInt(absoluteCap);
@@ -112,7 +122,7 @@ export function relativeCapUtilizationPercent(
   relativeCapWad: string,
   totalAssets: string | null | undefined
 ): number | null {
-  if (totalAssets == null || totalAssets === '') return null;
+  if (allocation === '' || totalAssets == null || totalAssets === '') return null;
   try {
     const alloc = BigInt(allocation);
     const relative = BigInt(relativeCapWad);
@@ -130,11 +140,15 @@ export function formatCapRelative(relativeCap: string): string {
   return formatRelativeCapWad(relativeCap);
 }
 
-export function capSectionLabel(cap: CapInfo): 'adapter' | 'collateral' | 'market' {
+export type CapSection = 'adapter' | 'collateral' | 'market' | 'fixed market' | 'maturity' | 'unrecognized';
+
+export function capSectionLabel(cap: CapInfo): CapSection {
+  if (isMidnightFamilyCap(cap)) return 'fixed market';
+  if (isMidnightDurationCap(cap)) return 'maturity';
   if (isAdapterCap(cap)) return 'adapter';
   if (isCollateralCap(cap)) return 'collateral';
   if (isMarketCap(cap)) return 'market';
-  return 'adapter';
+  return 'unrecognized';
 }
 
 export function capDisplayLabel(
@@ -142,6 +156,8 @@ export function capDisplayLabel(
   risk: V2VaultRiskResponse | null | undefined,
   adapterLabels: Map<string, string>
 ): string {
+  if (cap.midnight) return midnightCapLabel(cap.midnight);
+
   if (isAdapterCap(cap) && cap.adapterAddress) {
     return adapterLabels.get(cap.adapterAddress.toLowerCase()) ?? 'Adapter';
   }
@@ -158,7 +174,7 @@ export function capDisplayLabel(
     return truncateHex(cap.marketKey);
   }
 
-  return 'Cap';
+  return cap.capId ? `Unrecognized cap ${truncateHex(cap.capId)}` : 'Cap';
 }
 
 function truncateHex(value: string): string {
@@ -228,19 +244,32 @@ export function groupCaps(caps: CapInfo[]): {
   adapter: CapInfo[];
   collateral: CapInfo[];
   market: CapInfo[];
+  midnightFamily: CapInfo[];
+  midnightDuration: CapInfo[];
+  unrecognized: CapInfo[];
 } {
   const adapter: CapInfo[] = [];
   const collateral: CapInfo[] = [];
   const market: CapInfo[] = [];
+  const midnightFamily: CapInfo[] = [];
+  const midnightDuration: CapInfo[] = [];
+  const unrecognized: CapInfo[] = [];
 
   for (const cap of caps) {
     const section = capSectionLabel(cap);
     if (section === 'adapter') adapter.push(cap);
     else if (section === 'collateral') collateral.push(cap);
-    else market.push(cap);
+    else if (section === 'fixed market') midnightFamily.push(cap);
+    else if (section === 'maturity') midnightDuration.push(cap);
+    else if (section === 'market') market.push(cap);
+    else unrecognized.push(cap);
   }
+  // Shortest first; two adapters stay together.
+  const duration = (cap: CapInfo) => (cap.midnight?.kind === 'duration' ? cap.midnight.durationSeconds : 0);
+  const adapterOf = (cap: CapInfo) => (cap.midnight?.kind === 'duration' ? cap.midnight.adapterAddress : '');
+  midnightDuration.sort((a, b) => adapterOf(a).localeCompare(adapterOf(b)) || duration(a) - duration(b));
 
-  return { adapter, collateral, market };
+  return { adapter, collateral, market, midnightFamily, midnightDuration, unrecognized };
 }
 
 export function buildAdapterLabelMap(
@@ -261,7 +290,9 @@ export function buildAdapterLabelMap(
         ? 'MetaMorpho Adapter'
         : isMorphoVaultV2Adapter(a)
           ? UNDERLYING_VAULT_FALLBACK
-          : 'Variable Rate Market Adapter');
+          : isMidnightAdapter(a)
+            ? MIDNIGHT_ADAPTER_LABEL
+            : 'Variable Rate Market Adapter');
     map.set(a.address.toLowerCase(), label);
   }
   return map;
@@ -274,8 +305,28 @@ export function capRowKey(cap: CapInfo, index: number): string {
     cap.adapterAddress ?? '',
     cap.marketKey ?? '',
     cap.collateralAddress ?? '',
+    cap.capId ?? '',
     cap.absoluteCap,
     cap.relativeCap,
     String(index),
   ].join('|');
+}
+
+function shortCapAddress(address: string): string {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`;
+}
+
+/** What a cap limits, from its own idData; null when this dashboard cannot name it. */
+export function capNameFromIdData(idData: string): string | null {
+  const midnight = decodeMidnightCapIdData(idData);
+  if (midnight) return midnightCapLabel(midnight);
+  try {
+    const [tag, address] = decodeAbiParameters([{ type: 'string' }, { type: 'address' }], idData as Hex);
+    if (tag === 'collateralToken') return `Collateral ${shortCapAddress(address)}`;
+    if (tag === 'this') return `Adapter ${shortCapAddress(address)}`;
+    if (tag === 'this/marketParams') return `Market on adapter ${shortCapAddress(address)}`;
+  } catch {
+    /* not a known cap */
+  }
+  return null;
 }
