@@ -130,6 +130,9 @@ price history. History is still daily for the V2 vaults checked and for all 11 t
 | `/v0/vaults-v2/{v}/markets/{m}/reallocatable-liquidity` | API key | Exact Public Allocator capacity of one vault into one market, with routes and penalty |
 | `/v0/blue/markets/{m}/vaults` | API key | Every vault configured for a market (V1 and V2) |
 
+**Re-checked 2026-12-28:** shutdown date unchanged, every route curator reads answers, none is deprecated,
+and token price history is still a 404.
+
 Morpho's docs changelog page is behind a bot check, so these are compared with our notes, not dated.
 
 Writes and on-chain overlays (caps, booked allocation, idle cash, live positions, pending
