@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const ADDRESS = '0x628037c2D25F5e5f6F90415CFf6d7e8860f41C08';
+const ADDRESS = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 
 function stubWindow() {
   const store = new Map<string, string>();
@@ -32,7 +32,7 @@ describe('upsertAddressBookEntry', () => {
   it('falls back to the short address for a new unlabeled entry', async () => {
     const book = await import('./address-book');
     book.upsertAddressBookEntry(ADDRESS, '  ');
-    expect(book.listAddressBook()[0]?.label).toBe('0x6280…1C08');
+    expect(book.listAddressBook()[0]?.label).toBe('0x5aAe…eAed');
   });
 
   it('replaces the label when a new one is given', async () => {

@@ -28,7 +28,7 @@ vi.mock('@/lib/onchain/client', () => ({
 }));
 
 const WHITELISTER = '0x2Ed45BB3542d06d81D117acd8A561e910A17A618';
-const ACCOUNT = '0xD437c78a6bA1F42Dca908F3759ab8B8A42Af4D82';
+const ACCOUNT = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 
 describe('accountsFromGateLog', () => {
   it('reads both indexed addresses from a SetIsWhitelisted log', () => {

@@ -8,6 +8,7 @@ import { buildPublicAllocatorCalldataPreview } from '@/lib/onchain/public-alloca
 import { whitelistSendAssetsGateAbi } from '@/lib/onchain/whitelist-send-assets-gate-abi';
 import {
   configuredSendAssetsGates,
+  hasAllowlistName,
   resolveAllowlistLabel,
 } from '@/lib/config/deposit-gates';
 import { getVaultByAddress, getVaultAssetSymbol } from '@/lib/config/vaults';
@@ -121,7 +122,9 @@ function buildGatePreview(to: Address, data: Hex): TxPreview {
     description: `WhitelistSendAssetsGate ${shortAddress(to)}`,
     changes: writes.map((write) => ({
       action: 'gate' as const,
-      label: resolveAllowlistLabel(write.account),
+      label: hasAllowlistName(write.account)
+        ? resolveAllowlistLabel(write.account)
+        : shortAddress(write.account),
       subtitle: `${
         write.action === 'set_whitelisted' ? 'Depositor allowlist' : 'Whitelister'
       } · ${write.account}`,
