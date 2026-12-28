@@ -6,7 +6,7 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ## 2026-12-28 — Display names and dependencies
 
-- The hardcoded wallet names in `deposit-gates.ts` are gone. `/curator/gates` still shows a Basename read from chain; Safe previews show **Whitelisted address** for a personal wallet.
+- The hardcoded wallet names in `deposit-gates.ts` are gone. `/curator/gates` still shows a Basename read from chain; Safe previews show the short address for an unnamed account, never **Whitelisted address**. The Safe queue card now prints each change's detail line, so a signer sees the full account and whether it is a depositor or a whitelister.
 - `SECURITY.md` has no contact email: provided as is, no support.
 - Deps: react-query 5.109.0, radix slot 1.5.6 / tabs 1.2.8, in-range transitive updates. ESLint 10 and TypeScript 7 still wait for `eslint-config-next`'s plugins; `ox` stays at viem's 0.16.9.
 

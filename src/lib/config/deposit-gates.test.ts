@@ -18,14 +18,10 @@ const VAULT = '0x89712980Cb434eF5aE4AB29349419eb976B0b496';
 describe('deposit-gates config', () => {
   it('does not treat depositor wallets as a configured allowlist', () => {
     const configured = depositGateGateWhitelisters().map((row) => row.address.toLowerCase());
-    expect(configured).not.toContain('0x2222222222222222222222222222222222222222');
     expect(configured).not.toContain(TREASURY_ADDRESS.toLowerCase());
   });
 
   it('labels gate accounts from the treasury Safe or a plain fallback, never a personal name', () => {
-    expect(resolveAllowlistLabel('0x2222222222222222222222222222222222222222')).toBe(
-      'Whitelisted address'
-    );
     expect(resolveAllowlistLabel(TREASURY_ADDRESS)).toBe('Muscadine Treasury');
     expect(resolveAllowlistLabel('0x1111111111111111111111111111111111111111')).toBe(
       'Whitelisted address'

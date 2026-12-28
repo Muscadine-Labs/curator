@@ -229,6 +229,9 @@ function PendingTransactionCard({
               {change.label}
               {change.delta ? ` (${change.delta})` : ''}
               {change.after && !change.delta ? ` → ${change.after}` : ''}
+              {change.subtitle ? (
+                <span className="block break-all">{change.subtitle}</span>
+              ) : null}
             </li>
           ))}
         </ul>

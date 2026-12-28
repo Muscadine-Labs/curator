@@ -8,7 +8,7 @@ vi.mock('@/lib/onchain/client', () => ({
   },
 }));
 
-const ACCOUNT = '0xD437c78a6bA1F42Dca908F3759ab8B8A42Af4D82' as const;
+const ACCOUNT = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed' as const;
 const NODE = `0x${'ab'.repeat(32)}` as const;
 const RESOLVER = '0x426fA03fB86E510d0Dd9F70335Cf102a98b10875' as const;
 const OTHER = '0x1111111111111111111111111111111111111111' as const;
@@ -21,17 +21,17 @@ describe('resolveBasenames', () => {
   it('returns the Basename for an address that has one', async () => {
     vi.mocked(publicClient.multicall)
       .mockResolvedValueOnce([{ status: 'success', result: NODE }] as never)
-      .mockResolvedValueOnce([{ status: 'success', result: 'nick.base.eth' }] as never)
+      .mockResolvedValueOnce([{ status: 'success', result: 'sample.base.eth' }] as never)
       .mockResolvedValueOnce([{ status: 'success', result: RESOLVER }] as never)
       .mockResolvedValueOnce([{ status: 'success', result: ACCOUNT }] as never);
     const names = await resolveBasenames([ACCOUNT]);
-    expect(names.get(ACCOUNT.toLowerCase())).toBe('nick.base.eth');
+    expect(names.get(ACCOUNT.toLowerCase())).toBe('sample.base.eth');
   });
 
   it('omits a reverse name that does not resolve back to the address', async () => {
     vi.mocked(publicClient.multicall)
       .mockResolvedValueOnce([{ status: 'success', result: NODE }] as never)
-      .mockResolvedValueOnce([{ status: 'success', result: 'muscadine.base.eth' }] as never)
+      .mockResolvedValueOnce([{ status: 'success', result: 'other.base.eth' }] as never)
       .mockResolvedValueOnce([{ status: 'success', result: RESOLVER }] as never)
       .mockResolvedValueOnce([{ status: 'success', result: OTHER }] as never);
     const names = await resolveBasenames([ACCOUNT]);

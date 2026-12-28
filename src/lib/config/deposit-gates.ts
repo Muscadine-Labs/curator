@@ -37,13 +37,20 @@ export function depositGateGateWhitelisters(): AllowlistedAddress[] {
   ];
 }
 
+const UNNAMED_ACCOUNT_LABEL = 'Whitelisted address';
+
 /** Safe or vault label. Otherwise "Whitelisted address". */
 export function resolveAllowlistLabel(address: string): string {
   const safe = getSafeByAddress(address);
   if (safe) return safe.role === 'treasury' ? 'Muscadine Treasury' : `${safe.label} Safe`;
   const vault = getVaultByAddress(address);
   if (vault) return getConfiguredVaultDisplayName(vault);
-  return 'Whitelisted address';
+  return UNNAMED_ACCOUNT_LABEL;
+}
+
+/** Whether `resolveAllowlistLabel` knows this account, so a preview can show the address if not. */
+export function hasAllowlistName(address: string): boolean {
+  return resolveAllowlistLabel(address) !== UNNAMED_ACCOUNT_LABEL;
 }
 
 export type ConfiguredSendAssetsGate = {

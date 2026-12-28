@@ -167,6 +167,7 @@ describe('imported gate writes', () => {
     );
     expect(preview.title).toMatch(/deny/i);
     expect(preview.changes[0]?.subtitle).toContain(ACCOUNT);
+    expect(preview.changes[0]?.label).toBe('0x2222…2222');
     expect(preview.changes[0]?.delta).toBe('deny');
   });
 
