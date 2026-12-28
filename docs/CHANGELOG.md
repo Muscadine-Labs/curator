@@ -4,6 +4,12 @@ Append-only session log. Newest first. Keep entries short; link files.
 
 ---
 
+## 2026-12-28 — Display names and dependencies
+
+- The hardcoded wallet names in `deposit-gates.ts` are gone. `/curator/gates` still shows a Basename read from chain; Safe previews show **Whitelisted address** for a personal wallet.
+- `SECURITY.md` has no contact email: provided as is, no support.
+- Deps: react-query 5.109.0, radix slot 1.5.6 / tabs 1.2.8, in-range transitive updates. ESLint 10 and TypeScript 7 still wait for `eslint-config-next`'s plugins; `ox` stays at viem's 0.16.9.
+
 ## 2026-12-25 — Midnight adapter: its own timelocks, APY, low cash
 
 - Timelocks and Sentinel show changes pending on the adapter itself, apart from the vault's, with Accept / Revoke by wallet or Safe, plus the adapter's delays. `midnight-timelocks(.server).ts`, `midnight-adapter-abi.ts`, `MidnightAdapterTimelocks`, `GET /api/vaults/[id]/midnight-timelocks`. Source: Curator Safe history, then `executableAt`; a failed read is an error, never "none".

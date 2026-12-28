@@ -37,25 +37,8 @@ export function depositGateGateWhitelisters(): AllowlistedAddress[] {
   ];
 }
 
-/**
- * Display names for addresses the gate may return. This is not the allowlist.
- * Membership comes from the gate contract.
- */
-const GATE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
-  [getAddress('0x628037c2d25f5e5f6f90415cff6d7e8860f41c08').toLowerCase()]:
-    'nwlutkoski.base.eth',
-  [getAddress('0xf35b121ba32cbeaa27716abeffb6b65a55f9b333').toLowerCase()]:
-    'muscadine.base.eth',
-  [getAddress('0x31E70f063cA802DedCd76e74C8F6D730eC43D9f0').toLowerCase()]:
-    'nickwc.base.eth',
-  [getAddress('0x0d5a708b651fee1daa0470431c4262ab3e1d0261').toLowerCase()]:
-    'ignitis.base.eth',
-};
-
-/** Basename, Safe, or vault label. Otherwise "Whitelisted address". */
+/** Safe or vault label. Otherwise "Whitelisted address". */
 export function resolveAllowlistLabel(address: string): string {
-  const named = GATE_DISPLAY_NAMES[address.toLowerCase()];
-  if (named) return named;
   const safe = getSafeByAddress(address);
   if (safe) return safe.role === 'treasury' ? 'Muscadine Treasury' : `${safe.label} Safe`;
   const vault = getVaultByAddress(address);

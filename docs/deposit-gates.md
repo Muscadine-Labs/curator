@@ -28,7 +28,7 @@ Recorded **2026-10-31T23:34:51Z**. The gate page reads newer Safe transactions u
 
 Advance `lib/morpho/send-assets-gate-history.ts` when those are no longer the newest executed transactions.
 
-Display names, when the gate returns that address: `nwlutkoski.base.eth`, `muscadine.base.eth`, `nickwc.base.eth`, `ignitis.base.eth`, and **Muscadine Treasury**. Any other whitelisted account shows its Basename, or the full address when it has none.
+No personal wallet names are kept in this repo. The treasury Safe shows as **Muscadine Treasury**. Any other whitelisted account shows its Basename, or the full address when it has none.
 
 ### Vaults that receive `setSendAssetsGate` (4 addresses)
 

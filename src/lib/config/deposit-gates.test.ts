@@ -22,9 +22,9 @@ describe('deposit-gates config', () => {
     expect(configured).not.toContain(TREASURY_ADDRESS.toLowerCase());
   });
 
-  it('labels gate accounts from Basenames, the treasury Safe, or a plain fallback', () => {
+  it('labels gate accounts from the treasury Safe or a plain fallback, never a personal name', () => {
     expect(resolveAllowlistLabel('0x628037c2d25f5e5f6f90415cff6d7e8860f41c08')).toBe(
-      'nwlutkoski.base.eth'
+      'Whitelisted address'
     );
     expect(resolveAllowlistLabel(TREASURY_ADDRESS)).toBe('Muscadine Treasury');
     expect(resolveAllowlistLabel('0x1111111111111111111111111111111111111111')).toBe(
